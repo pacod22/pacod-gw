@@ -1418,7 +1418,7 @@ Where to look:
 ### Logs
 
 The gateway's services log after the convention all pacod products share,
-`pacod-demo/docs/LOGGING.md` in the pacod-demo repository: one event per line on standard
+`pacod-stack/docs/LOGGING.md` in the pacod-stack repository: one event per line on standard
 output (gw-mock: standard error), in JSON or text, with the same keys everywhere. Docker keeps
 5 files of 10 MB per service, for every service of every compose file
 (`x-logging` in each file).
@@ -2879,7 +2879,7 @@ Once the stack is up, `up` prints its addresses and main settings. `make urls`
 
 The script reads the running containers of the compose project `pacod-gw`, not `deploy/.env`.
 It therefore shows what compose made of the files, the overlays and the defaults, and it reads
-only variables that hold no secret. It exits with 1 when the stack is not running. pacod-demo
+only variables that hold no secret. It exits with 1 when the stack is not running. pacod-stack
 and pacod-benchmark have containers of the same names, so the script names the project that
 owns `pacod-caddy` instead.
 
@@ -2998,7 +2998,7 @@ grant of the admin's session (section 10, "A test run fails or leaves objects be
 
 All in `deploy/.env`; `deploy/.env.example` explains each. Preflight requires the secrets in
 both modes, because the gateway's own stack always runs pacod-id. A stack that runs pacod-id
-for several products (pacod-demo) gives the gateway's services only the client secrets and the
+for several products (pacod-stack) gives the gateway's services only the client secrets and the
 console's session secret, and preflight then requires them only with `PGW_AUTH=oidc`.
 
 | Variable | Read by | What it is | Generate with |
@@ -3449,8 +3449,8 @@ model was swapped for one that should answer otherwise.
 ## 19. The shared networks pacod-net and pacod-admin-net
 
 pacod-gw is one of several pacod products (pacod-id, pacod-ap, pacod-cms, pacod-kb). They
-follow one convention, `pacod-demo/docs/NETWORK.md` in the pacod-demo repository, so that each
-runs on its own and all of them run together as one stack (pacod-demo) without editing their
+follow one convention, `pacod-stack/docs/NETWORK.md` in the pacod-stack repository, so that each
+runs on its own and all of them run together as one stack (pacod-stack) without editing their
 files:
 
 - **Two networks.** Every service joins the external Docker network `pacod-net`. The

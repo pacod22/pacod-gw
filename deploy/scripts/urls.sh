@@ -17,7 +17,7 @@ set -u
 PROJECT=pacod-gw
 
 # mine NAME: the container runs and belongs to this stack. pacod-caddy, pacod-id and the other
-# shared components have the same names in pacod-demo's and pacod-benchmark's stacks.
+# shared components have the same names in pacod-stack's and pacod-benchmark's stacks.
 mine() {
     [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "com.docker.compose.project"}}' "$1" 2>/dev/null)" = "true $PROJECT" ]
 }

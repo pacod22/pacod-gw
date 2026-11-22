@@ -1,6 +1,6 @@
 [package]
 name = "pacod-gw-logging"
-description = "The log of every pacod-gw binary: the event of the pacod logging convention (pacod-demo/docs/LOGGING.md) in JSON or text, and its level and format from the environment"
+description = "The log of every pacod-gw binary: the event of the pacod logging convention (pacod-stack/docs/LOGGING.md) in JSON or text, and its level and format from the environment"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

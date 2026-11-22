@@ -6,7 +6,7 @@
 # By default it checks the gateway's own secrets, what the app file needs wherever it runs.
 # PREFLIGHT_STANDALONE=1 (docker-compose.standalone.yml) adds those of the gateway's own copies
 # of the shared components: PostgreSQL's superuser, Grafana, pacod-id and its clients. In the
-# full stack (pacod-demo) these belong to the stack, not to the gateway.
+# full stack (pacod-stack) these belong to the stack, not to the gateway.
 #
 # PREFLIGHT_PROFILE=node (deploy/node/docker-compose.yml) checks what a gateway on another
 # machine needs instead: the secrets it shares with the central host and the addresses of

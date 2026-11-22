@@ -16,7 +16,7 @@
 //! | `GWB_EVIDENCE_SECONDS` | `300` | How often calls are read and reported |
 //! | `GWB_SAMPLE_PER_HOUR` | `100` | Calls reported per resource and hour, at most (the broker counts 120) |
 //! | `GWB_TTL_SECONDS` | `60` | The leases' TTL |
-//! | `GWB_LOG_FORMAT` | `json` | `json` or `text` (pacod-demo/docs/LOGGING.md) |
+//! | `GWB_LOG_FORMAT` | `json` | `json` or `text` (pacod-stack/docs/LOGGING.md) |
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

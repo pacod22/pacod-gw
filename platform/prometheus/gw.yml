@@ -1,6 +1,6 @@
 # pacod-gw's scrape jobs for the shared Prometheus (pacod-prometheus), loaded through its
 # scrape_config_files glob: deploy/prometheus/prometheus.yml for the gateway's own stack,
-# pacod-demo's for the full stack. Targets are service names on pacod-net.
+# pacod-stack's for the full stack. Targets are service names on pacod-net.
 #
 # The job names are what dashboards, alerts and the console's Metrics page select on; keep them.
 #

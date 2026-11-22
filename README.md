@@ -91,8 +91,8 @@ not run on the same host as the full stack: `make dev-down` before `make lite-de
 ## Shared networks
 
 pacod-gw follows the network and naming convention of the pacod products (pacod-id, pacod-ap,
-pacod-cms, pacod-kb), [pacod-demo/docs/NETWORK.md](../pacod-demo/docs/NETWORK.md), so that it
-runs on its own and as part of the full stack (pacod-demo) without changes:
+pacod-cms, pacod-kb), [pacod-stack/docs/NETWORK.md](../pacod-stack/docs/NETWORK.md), so that it
+runs on its own and as part of the full stack (pacod-stack) without changes:
 
 - Every service joins the external Docker network `pacod-net`; `make network` creates it, and
   every `up` target runs it first.
@@ -120,7 +120,7 @@ Section 19 of the runbook moves the data of an installation made before the rena
 ## Logging
 
 pacod-gw logs like the other pacod products,
-[pacod-demo/docs/LOGGING.md](../pacod-demo/docs/LOGGING.md): one event per line on standard
+[pacod-stack/docs/LOGGING.md](../pacod-stack/docs/LOGGING.md): one event per line on standard
 output, in JSON (the default) or text, with `timestamp`, `level`, `service`, `logger` and
 `message` first and the event's fields flat after them. `RUST_LOG` sets the level of the Rust
 services, `PGW_LOG_FORMAT` the format of all of them, `TESTER_LOG_LEVEL` the tester's level;

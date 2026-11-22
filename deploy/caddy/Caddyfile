@@ -5,7 +5,7 @@
 #   PGW_CONSOLE_HOST  the admin console (gw-console, port 3000)
 #   PGW_ID_HOST       pacod-id, where people sign in (pacod-id, port 8070)
 #
-# The gateway's two sites are in platform/caddy/gw.caddy, the fragment the full stack (pacod-demo)
+# The gateway's two sites are in platform/caddy/gw.caddy, the fragment the full stack (pacod-stack)
 # imports as well; docker-compose.standalone.yml mounts platform/caddy at /etc/caddy/sites and
 # gives the fragment its addresses: GW_API_SITE is PGW_API_HOST plus http://:8088, GW_CONSOLE_SITE
 # is PGW_CONSOLE_HOST. This file holds the global options, the import, and what only the
@@ -34,7 +34,7 @@
 	# }
 
 	# Caddy's own messages, such as a failed proxy request, include the request as well.
-	# They are written like the access logs (pacod-demo/docs/LOGGING.md, section 6): in
+	# They are written like the access logs (pacod-stack/docs/LOGGING.md, section 6): in
 	# PGW_CADDY_LOG_FORMAT, json or console, and without one-time tokens, sign-in values and
 	# keys.
 	log default {

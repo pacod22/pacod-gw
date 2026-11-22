@@ -1,7 +1,7 @@
 # Prometheus for the pacod-gw compose stack: pacod-prometheus of docker-compose.standalone.yml.
 #
 # The gateway's scrape jobs (pacod-gw-core, otel-collector) are not here but in
-# platform/prometheus/gw.yml, the fragment the full stack (pacod-demo) loads as well; compose
+# platform/prometheus/gw.yml, the fragment the full stack (pacod-stack) loads as well; compose
 # mounts platform/prometheus at /etc/prometheus/scrape.d. This file holds what only the gateway's
 # own stack scrapes: Prometheus itself and the pacod-id it bundles. The full stack defines those
 # once, for every product.

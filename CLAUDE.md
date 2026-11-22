@@ -34,7 +34,7 @@ without a database.
 | `crates/pacod-gw-load` | The load engine and the load agent (`pacod-gw-load-agent`, an image) behind the console's load tests; `tests/contract/` is the JSON contract with the tester. |
 | `crates/pacod-gw-bench-report` | The benchmark report pacod-benchmark publishes (`POST /benchmark-reports`) and the console's Benchmarks page shows; its checks and fixtures. |
 | `crates/pacod-gw-broker` | gw-broker: the gateway on pacod-broker (offerings, live state, evidence) through the management API ([docs/runbook.md](docs/runbook.md), section 20). |
-| `crates/pacod-gw-logging` | The log of every binary: the event of [pacod-demo/docs/LOGGING.md](../pacod-demo/docs/LOGGING.md) in JSON or text, level and format from the environment. |
+| `crates/pacod-gw-logging` | The log of every binary: the event of [pacod-stack/docs/LOGGING.md](../pacod-stack/docs/LOGGING.md) in JSON or text, level and format from the environment. |
 | `crates/pacod-gw-testkit` | Not shipped: mock providers (`gw-mock`), smoke test (`gw-smoke`, also `gw-smoke lite`), load generator (`gw-load`, on `pacod-gw-load`'s engine). |
 | `ui/` | The console (SvelteKit). `tester/`: the test engine behind its Testing page (Python, uv), load tests included. |
 | `authz/gw.yaml` | Roles and permissions; the core's checks and `ui/src/lib/authz.generated.ts` come from it. |
@@ -42,7 +42,7 @@ without a database.
 | `vendor/pacod-aggregator` | pacod-aggregator's catalogue crate (`pacod-agg-catalog`) at a pinned commit, copied by `scripts/vendor-pacod-aggregator.sh` (`make vendor-pacod-aggregator`): it reads every source of model data. Never edit it here: change pacod-aggregator and vendor again. |
 | `vendor/pacod-id` | pacod-id at a pinned commit, copied by `scripts/vendor-pacod-id.sh`. Never edit it here: change pacod-id in its own repository and vendor again. |
 | `deploy/` | Dockerfiles, compose files, Caddy, Prometheus, Grafana, Helm chart, scripts. `docker-compose.yml` is the app file (the gateway's own services), `docker-compose.standalone.yml` its copies of the shared components; each has a `.dev.yml` override. |
-| `platform/` | The gateway's fragments of the shared configuration, read by its own stack and by the full stack (pacod-demo): `caddy/gw.caddy` (sites), `postgres/gw-db.sh` (role and database), `prometheus/gw.yml` (scrape jobs). |
+| `platform/` | The gateway's fragments of the shared configuration, read by its own stack and by the full stack (pacod-stack): `caddy/gw.caddy` (sites), `postgres/gw-db.sh` (role and database), `prometheus/gw.yml` (scrape jobs). |
 
 ## Commands
 
@@ -69,7 +69,7 @@ compare `docker exec pgw-test-pg date -u` with the host clock before suspecting 
 - **Shared networks.** Every compose service joins the external network `pacod-net`, and
   its service key, `container_name` and DNS name are the same: `gw-*` for the gateway's own
   services, `pacod-*` for shared components, volumes likewise
-  ([pacod-demo/docs/NETWORK.md](../pacod-demo/docs/NETWORK.md)). Listeners that only servers
+  ([pacod-stack/docs/NETWORK.md](../pacod-stack/docs/NETWORK.md)). Listeners that only servers
   reach are on the second external network, `pacod-admin-net` (internal, no route out): the
   management API and pacod-id's internal listener. Each binds to an alias its service has on
   `pacod-admin-net` alone (`pacod-gw-admin:8081`, `pacod-id-internal:8071`), never to
@@ -84,7 +84,7 @@ compare `docker exec pgw-test-pg date -u` with the host clock before suspecting 
   `Settings`), the tester through `pgw_tester.logs`; nothing sets up a subscriber of its own.
   Every compose service carries `logging: *logging` (an `x-logging` anchor per file), and the
   gateway's own services `SERVICE_NAME`; log variables are passed as `${NAME:-<default>}`
-  ([pacod-demo/docs/LOGGING.md](../pacod-demo/docs/LOGGING.md)).
+  ([pacod-stack/docs/LOGGING.md](../pacod-stack/docs/LOGGING.md)).
 
 - **Secrets.** The root `.env` holds real provider keys (for `make smoke-live` and
   `make lite-live`); `deploy/.env` and `deploy/lite/.env` hold production secrets. Never print

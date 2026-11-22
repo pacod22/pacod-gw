@@ -12,9 +12,9 @@
 #
 # The shared components it uses (pacod-postgres, pacod-db-init, pacod-id, pacod-caddy, pacod-otel,
 # pacod-prometheus, pacod-alertmanager, pacod-grafana) come from docker-compose.standalone.yml in
-# the gateway's own stack, or from the full stack (pacod-demo), which loads this file and provides
+# the gateway's own stack, or from the full stack (pacod-stack), which loads this file and provides
 # them once. They are reached by those names; every depends_on on one of them carries
-# "required: false". The naming convention is in pacod-demo/docs/NETWORK.md.
+# "required: false". The naming convention is in pacod-stack/docs/NETWORK.md.
 #
 #   docker network inspect pacod-net >/dev/null 2>&1 || docker network create pacod-net
 #   docker network inspect pacod-admin-net >/dev/null 2>&1 || docker network create --internal pacod-admin-net
@@ -53,7 +53,7 @@
 
 name: pacod-gw
 
-# Logging follows pacod-demo/docs/LOGGING.md: every service rotates its log (5 files of 10 MB),
+# Logging follows pacod-stack/docs/LOGGING.md: every service rotates its log (5 files of 10 MB),
 # the gateway's own services name themselves with SERVICE_NAME, and RUST_LOG, PGW_LOG_FORMAT
 # (json or text) and TESTER_LOG_LEVEL set the level and format of all of them.
 x-logging: &logging

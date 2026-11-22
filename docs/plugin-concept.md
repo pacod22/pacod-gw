@@ -896,7 +896,7 @@ A call that was answered before is answered again with the kept answer, without 
 
 | Topic | Decision |
 |---|---|
-| Default | Installed for the platform on the gateway's first start with the plugin, with a default binding (section 15.3) in the mode `[cache] default_mode` (`PGW_CACHE_DEFAULT_MODE`) gives: `off` unless the deployment asks, so that an installation keeps no answers before an administrator chose to. The development stack and the demo (pacod-demo, which loads `docker-compose.dev.yml`) set `enforce`: every workspace is cached there unless its organisation or itself binds otherwise. |
+| Default | Installed for the platform on the gateway's first start with the plugin, with a default binding (section 15.3) in the mode `[cache] default_mode` (`PGW_CACHE_DEFAULT_MODE`) gives: `off` unless the deployment asks, so that an installation keeps no answers before an administrator chose to. The development stack and the demo (pacod-stack, which loads `docker-compose.dev.yml`) set `enforce`: every workspace is cached there unless its organisation or itself binds otherwise. |
 | What is cached | `deterministic` (default): calls with temperature 0. The temperature is read from the request the provider is sent; a model that takes none (most models that reason) is sent none, and then the temperature the caller asked for counts. `all`: every call. |
 | Store | Valkey, shared by every instance; without one, each instance's memory (the minimal gateway always). |
 | Scope | Answers are kept per workspace and never shared across workspaces. Within one, per API key by default; per end user, or for the whole workspace, when the binding says so (section 15.3). |

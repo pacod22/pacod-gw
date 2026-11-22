@@ -12,7 +12,7 @@ VERSION ?= 0.1.0
 
 # The gateway's own stack: the app file (the gateway's services) and the standalone file (its
 # copies of the shared components), on the shared network pacod-net
-# (pacod-demo/docs/NETWORK.md). The full stack loads the app file alone.
+# (pacod-stack/docs/NETWORK.md). The full stack loads the app file alone.
 APP := -f deploy/docker-compose.yml
 STANDALONE := -f deploy/docker-compose.standalone.yml
 COMPOSE := docker compose $(APP) $(STANDALONE)
