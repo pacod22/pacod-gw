@@ -36,7 +36,7 @@ impl std::fmt::Debug for Secret {
     }
 }
 
-/// `json` or `text`, as every pacod-gw binary reads it (pacod-demo/docs/LOGGING.md).
+/// `json` or `text`, as every pacod-gw binary reads it (pacod-stack/docs/LOGGING.md).
 pub use pacod_gw_logging::Format as LogFormat;
 
 #[derive(Debug, Clone)]

@@ -320,7 +320,7 @@ balancer each count on their own. `GET /gw/v1/quota` shows a client its limits a
 
 ## 8. Logging
 
-The log follows the convention every pacod product shares (`pacod-demo/docs/LOGGING.md`): one
+The log follows the convention every pacod product shares (`pacod-stack/docs/LOGGING.md`): one
 event per line on standard output, in JSON (`PGW_LOG_FORMAT=json`, the default) or text. A JSON
 line starts with five keys, always in this order:
 
@@ -398,7 +398,7 @@ The gateway never logs provider keys or client keys.
 | Image | `pacod-gw-lite:$PGW_VERSION` | `pacod-gw-lite:dev`, built from the working tree |
 
 The project name and ports are the minimal gateway's own. Its network is the shared `pacod-net`
-of all pacod stacks (`pacod-demo/docs/NETWORK.md`), where it is `pacod-gw`, the name other pacod
+of all pacod stacks (`pacod-stack/docs/NETWORK.md`), where it is `pacod-gw`, the name other pacod
 products call the gateway by, and its development mock is `gw-mock`. So it does not run on the
 same host as the full installation (project `pacod-gw`) or its development stack, which have a
 `pacod-gw` and a `gw-mock` of their own; `make network` creates the network.

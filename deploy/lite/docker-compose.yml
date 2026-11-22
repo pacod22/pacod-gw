@@ -10,7 +10,7 @@
 #
 #   docker compose -f deploy/lite/docker-compose.yml logs -f pacod-gw
 #
-# Its own project name and port, on the shared network pacod-net (pacod-demo/docs/NETWORK.md)
+# Its own project name and port, on the shared network pacod-net (pacod-stack/docs/NETWORK.md)
 # under the gateway's shared name, pacod-gw: applications on this host reach it as
 # http://pacod-gw:8080, as they would reach the full gateway. So it does not run on the same
 # host as the full stack (project pacod-gw), which has a pacod-gw of its own.
@@ -20,7 +20,7 @@
 
 name: pacod-gw-lite
 
-# Every service rotates its log (pacod-demo/docs/LOGGING.md). The gateway's log is also its
+# Every service rotates its log (pacod-stack/docs/LOGGING.md). The gateway's log is also its
 # record of the calls: 5 files of 10 MB, the size every pacod service keeps. Ship it to a log
 # collector where more must be kept.
 x-logging: &logging

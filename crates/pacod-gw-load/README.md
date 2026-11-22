@@ -62,7 +62,7 @@ first:
 | `LOAD_AGENT_MAX_DURATION` | 3600 | Seconds a run lasts, at most. |
 | `LOAD_AGENT_MAX_BODY_BYTES` | 1048576 | The request body, at most. |
 | `LOAD_AGENT_CA_FILE` | – | PEM certificates to trust besides the system's, for a gateway behind a private CA. |
-| `LOAD_AGENT_LOG_FORMAT` | `json` | `json` or `text`, in any case; anything else is `json`. `RUST_LOG` sets the level, `SERVICE_NAME` the `service` key (`gw-load-agent`); pacod-demo/docs/LOGGING.md. |
+| `LOAD_AGENT_LOG_FORMAT` | `json` | `json` or `text`, in any case; anything else is `json`. `RUST_LOG` sets the level, `SERVICE_NAME` the `service` key (`gw-load-agent`); pacod-stack/docs/LOGGING.md. |
 
 ## The engine
 

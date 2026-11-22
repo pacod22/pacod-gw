@@ -45,7 +45,7 @@ imagePullSecrets: []
 # of the gateway, and vendor/pacod-id/docs/runbook.md); then switch to oidc.
 auth: local
 
-# Log format of the core, the analytics service and the load agent (pacod-demo/docs/LOGGING.md):
+# Log format of the core, the analytics service and the load agent (pacod-stack/docs/LOGGING.md):
 # json (one JSON object per line) or text (one readable line per event). Anything else is json.
 logFormat: json
 

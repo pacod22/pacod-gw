@@ -1,4 +1,4 @@
-"""The tester's log, after the pacod logging convention (pacod-demo/docs/LOGGING.md).
+"""The tester's log, after the pacod logging convention (pacod-stack/docs/LOGGING.md).
 
 One event per line on standard output, in JSON (the default) or text:
 

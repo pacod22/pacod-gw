@@ -48,7 +48,7 @@
 	}
 
 	# Caddy's own messages, such as a failed proxy request, include the request as well.
-	# They are written like the access logs (pacod-demo/docs/LOGGING.md, section 6): in
+	# They are written like the access logs (pacod-stack/docs/LOGGING.md, section 6): in
 	# PGW_CADDY_LOG_FORMAT, json or console, and without one-time tokens, sign-in values and
 	# keys.
 	log default {

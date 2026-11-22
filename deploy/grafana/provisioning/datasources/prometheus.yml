@@ -1,6 +1,6 @@
 # The Prometheus of the compose stack (pacod-prometheus). The uid is fixed so that links stay
 # valid when the stack is rebuilt; the dashboards pick the data source through their
-# "datasource" variable. The full stack (pacod-demo) gives its Prometheus the same uid.
+# "datasource" variable. The full stack (pacod-stack) gives its Prometheus the same uid.
 apiVersion: 1
 
 datasources:

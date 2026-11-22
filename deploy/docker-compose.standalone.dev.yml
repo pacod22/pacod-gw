@@ -14,7 +14,7 @@
 # The defaults below are public. Never use this file for anything reachable by others.
 
 # The services that only this file defines rotate their log like the others
-# (pacod-demo/docs/LOGGING.md).
+# (pacod-stack/docs/LOGGING.md).
 x-logging: &logging
   driver: json-file
   options:

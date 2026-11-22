@@ -1,5 +1,5 @@
 //! The log of every pacod-gw binary, after the pacod logging convention
-//! (pacod-demo/docs/LOGGING.md): one event per line, in JSON or text, with the same five keys
+//! (pacod-stack/docs/LOGGING.md): one event per line, in JSON or text, with the same five keys
 //! first everywhere (`timestamp`, `level`, `service`, `logger`, `message`) and the event's
 //! fields flat after them.
 //!

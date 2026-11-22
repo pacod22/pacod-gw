@@ -1,7 +1,7 @@
 # pacod-gw's sites behind the shared edge (pacod-caddy): the data plane on the API site and the
 # admin console on the console site. Site blocks and their snippets only, no global options: it
 # is imported by a Caddyfile that holds them (deploy/caddy/Caddyfile and Caddyfile.dev for the
-# gateway's own stack, pacod-demo's for the full stack), with
+# gateway's own stack, pacod-stack's for the full stack), with
 #
 #   import /etc/caddy/sites/*.caddy
 #
@@ -72,7 +72,7 @@
 }
 
 # The access log of both sites, after the pacod logging convention
-# (pacod-demo/docs/LOGGING.md, section 6): on standard output, in PGW_CADDY_LOG_FORMAT, and
+# (pacod-stack/docs/LOGGING.md, section 6): on standard output, in PGW_CADDY_LOG_FORMAT, and
 # without what must never be logged. Caddy itself leaves out Cookie, Set-Cookie and
 # Authorization. Removed here:
 #   - from the query: gateway keys in Google's `?key=`; the one-time tokens of account-email
