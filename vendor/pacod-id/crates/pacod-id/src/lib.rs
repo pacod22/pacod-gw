@@ -5,6 +5,7 @@ pub mod admin;
 pub mod app;
 pub mod authz;
 pub mod bootstrap;
+pub mod clock;
 pub mod config;
 pub mod crypto;
 pub mod error;

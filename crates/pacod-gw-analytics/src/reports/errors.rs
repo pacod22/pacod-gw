@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::UsageEvent;
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +36,7 @@ struct TypeRow {
     /// Empty when the event carries no error type.
     error_type: String,
     errors: u64,
-    last_seen_at: DateTime<Utc>,
+    last_seen_at: Timestamp,
 }
 
 #[derive(Deserialize)]
@@ -58,15 +58,15 @@ struct ProviderModelRow {
 
 #[derive(Serialize, Deserialize)]
 struct TimeRow {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     requests: u64,
     errors: u64,
 }
 
 #[derive(Serialize)]
 pub struct Errors {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     bucket: &'static str,
     totals: ErrorTotals,
     /// Most frequent first.

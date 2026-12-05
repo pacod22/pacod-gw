@@ -1,7 +1,7 @@
 //! Settings and how they are inherited (concept section 5.3): the nearest defined value wins
 //! (workspace, then organisation, then global), unless the organisation locked it.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +88,7 @@ pub struct AuditSettings {
     pub mode: AuditMode,
     /// When audit mode switches itself off again. Suits a debugging session.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<Timestamp>,
     /// The share of calls recorded, above 0 and up to 1. Default 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sample: Option<f64>,
@@ -267,7 +267,7 @@ pub struct HolidayCalendar {
     /// The IANA time zone the dates are days in, for example `Asia/Shanghai`.
     pub time_zone: String,
     /// The days off. Make-up working days are not listed.
-    pub dates: Vec<chrono::NaiveDate>,
+    pub dates: Vec<jiff::civil::Date>,
     /// Where the dates come from, for whoever adds the next year's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
@@ -278,7 +278,7 @@ impl HolidayCalendar {
     /// 2025-11-04): New Year, Spring Festival, Qingming, Labour Day, Dragon Boat, Mid-Autumn
     /// and National Day.
     pub fn china_2026() -> Self {
-        let spans: [((u32, u32), (u32, u32)); 7] = [
+        let spans: [((i8, i8), (i8, i8)); 7] = [
             ((1, 1), (1, 3)),
             ((2, 15), (2, 23)),
             ((4, 4), (4, 6)),
@@ -290,12 +290,12 @@ impl HolidayCalendar {
         let mut dates = Vec::new();
         for ((m1, d1), (m2, d2)) in spans {
             let (mut day, last) = (
-                chrono::NaiveDate::from_ymd_opt(2026, m1, d1).expect("a valid date"),
-                chrono::NaiveDate::from_ymd_opt(2026, m2, d2).expect("a valid date"),
+                jiff::civil::Date::new(2026, m1, d1).expect("a valid date"),
+                jiff::civil::Date::new(2026, m2, d2).expect("a valid date"),
             );
             while day <= last {
                 dates.push(day);
-                day = day.succ_opt().expect("a valid date");
+                day = day.tomorrow().expect("a valid date");
             }
         }
         Self {
@@ -310,8 +310,8 @@ impl HolidayCalendar {
 #[derive(Debug, Clone, PartialEq)]
 pub struct HolidayDates {
     pub name: String,
-    pub time_zone: chrono_tz::Tz,
-    pub dates: std::collections::BTreeSet<chrono::NaiveDate>,
+    pub time_zone: jiff::tz::TimeZone,
+    pub dates: std::collections::BTreeSet<jiff::civil::Date>,
 }
 
 impl HolidayDates {
@@ -319,14 +319,14 @@ impl HolidayDates {
     pub fn of(name: &str, calendar: &HolidayCalendar) -> Option<Self> {
         Some(Self {
             name: name.to_owned(),
-            time_zone: calendar.time_zone.parse().ok()?,
+            time_zone: crate::tz::get(&calendar.time_zone)?,
             dates: calendar.dates.iter().copied().collect(),
         })
     }
 
     /// Whether `at` falls on one of the holidays, in the calendar's time zone.
-    pub fn contains(&self, at: DateTime<Utc>) -> bool {
-        self.dates.contains(&at.with_timezone(&self.time_zone).date_naive())
+    pub fn contains(&self, at: Timestamp) -> bool {
+        self.dates.contains(&at.to_zoned(self.time_zone.clone()).date())
     }
 }
 

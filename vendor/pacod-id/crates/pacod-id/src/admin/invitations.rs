@@ -10,12 +10,12 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{Duration, Utc};
 use pacod_id_authz::{Catalog, Subject};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -195,7 +195,7 @@ async fn create(State(st): State<Shared>, actor: Actor, Json(body): Json<NewInvi
             invited_by: &actor.id,
             emailed,
             labels: &labels,
-            expires_at: Utc::now() + Duration::days(i64::from(realm.invitation_days)),
+            expires_at: Timestamp::now() + Duration::days(i64::from(realm.invitation_days)),
         },
     )
     .await?;
@@ -270,7 +270,7 @@ async fn resend(
     let inv = administered(&st, &actor, &mut tx, &id).await?;
     let realm = st.config.realms.get(&inv.realm).unwrap_or(&st.config.realms[&actor.realm]);
     let token = tokens::opaque();
-    let expires = Utc::now() + Duration::days(i64::from(realm.invitation_days));
+    let expires = Timestamp::now() + Duration::days(i64::from(realm.invitation_days));
     let inv = db::invitation_renew(&mut tx, &id, &sha256(token.as_bytes()), &actor.id, emailed, expires).await?;
     let inviter = inviter_name(&st, &actor).await?;
     let link = deliver(&st, &mut tx, realm, &inv, &token, &inviter).await?;

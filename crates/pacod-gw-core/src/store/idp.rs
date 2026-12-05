@@ -1,7 +1,7 @@
 //! The identity outbox (migration 0014): organisation and workspace changes on their way to
 //! pacod-id, in order.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 use sqlx::Row as _;
 
@@ -15,7 +15,7 @@ pub struct IdpRow {
     pub target: String,
     pub payload: Value,
     pub attempts: i32,
-    pub next_attempt_at: DateTime<Utc>,
+    pub next_attempt_at: Timestamp,
 }
 
 /// Queues a change. A parked row for the same target is replaced: the newer change supersedes
@@ -95,7 +95,7 @@ impl Store {
                     target: r.try_get("target")?,
                     payload: r.try_get("payload")?,
                     attempts: r.try_get("attempts")?,
-                    next_attempt_at: r.try_get("next_attempt_at")?,
+                    next_attempt_at: r.try_get("next_attempt_at").map(crate::db_time::from_pg)?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()

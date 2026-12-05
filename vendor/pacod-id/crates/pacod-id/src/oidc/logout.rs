@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration as StdDuration;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{ConnectInfo, Form, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{Json, Router, routing::get, routing::post};
-use chrono::{Duration, Utc};
 use pacod_id_jose::Alg;
 use serde::Deserialize;
 use serde_json::json;
@@ -63,10 +63,10 @@ pub async fn notify_clients(st: &Shared, revoked: &[(String, String)]) -> anyhow
 
 /// A logout token (OIDC Back-Channel Logout 2.4), valid for two minutes from now.
 fn logout_token(st: &Shared, client: &Client, claims: &serde_json::Value) -> anyhow::Result<String> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut claims = claims.clone();
-    claims["iat"] = json!(now.timestamp());
-    claims["exp"] = json!((now + Duration::minutes(2)).timestamp());
+    claims["iat"] = json!(now.unix());
+    claims["exp"] = json!((now + Duration::minutes(2)).unix());
     claims["jti"] = json!(tokens::opaque());
     sign(st, client.id_token_alg, "logout+jwt", &claims).map_err(|e| anyhow::anyhow!(e.description))
 }

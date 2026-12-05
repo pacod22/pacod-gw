@@ -8,7 +8,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -55,7 +55,7 @@ pub struct ModelInput {
     #[serde(default)]
     pub successor_id: Option<String>,
     #[serde(default)]
-    pub sunset_at: Option<DateTime<Utc>>,
+    pub sunset_at: Option<Timestamp>,
     /// Retire the model by itself when `sunset_at` has passed.
     #[serde(default)]
     pub retire_at_sunset: bool,
@@ -269,7 +269,7 @@ fn model_view(obj: &Obj<Model>, snap: &Snapshot) -> Item<ModelView> {
         data: ModelView {
             model: obj.doc.clone(),
             provider: snap.providers.get(&obj.doc.provider_id).map(|p| p.doc.name.clone()).unwrap_or_default(),
-            priced: obj.doc.free || snap.price_at(&obj.id, Utc::now()).is_some(),
+            priced: obj.doc.free || snap.price_at(&obj.id, Timestamp::now()).is_some(),
             successor: obj.doc.successor_id.as_ref().and_then(|s| snap.models.get(s)).map(|m| m.doc.name.clone()),
             effective_modalities: obj.doc.modalities(),
             parameters_schema: Some(model_schema(
@@ -392,7 +392,7 @@ async fn impact_of(st: &AdminState, snap: &Snapshot, model: &Obj<Model>) -> Impa
 
     // The request counts are helpful, not essential: without analytics the rest still answers.
     if let Ok(base) = st.analytics_url() {
-        let from = (Utc::now() - chrono::Duration::days(30)).to_rfc3339();
+        let from = pacod_gw_logging::time_text::rfc3339(Timestamp::now() - jiff::SignedDuration::from_hours(24 * 30));
         let ask = |by: &'static str| {
             let req = st
                 .http
@@ -464,7 +464,7 @@ pub struct ProbeResult {
 /// Retires the deprecated models whose sunset has passed and that are marked to retire by
 /// themselves (concept section 6.3). Returns how many it retired.
 pub async fn retire_at_sunset(st: &AdminState) -> anyhow::Result<usize> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let due: Vec<String> = st
         .config
         .snapshot()
@@ -660,7 +660,7 @@ pub struct TransitionInput {
     pub successor_id: Option<String>,
     /// Deprecation: when the model is to be retired.
     #[serde(default)]
-    pub sunset_at: Option<DateTime<Utc>>,
+    pub sunset_at: Option<Timestamp>,
     /// Deprecation: retire the model by itself once `sunset_at` has passed.
     #[serde(default)]
     pub retire_at_sunset: Option<bool>,
@@ -709,7 +709,7 @@ async fn transition(
 
     // Gates for activation (concept section 6.3).
     if input.to == ModelState::Active && from == ModelState::Draft {
-        if !obj.doc.free && snap.price_at(&obj.id, Utc::now()).is_none() {
+        if !obj.doc.free && snap.price_at(&obj.id, Timestamp::now()).is_none() {
             return Err(ApiError::invalid("the model has no price; set one, or mark the model as free"));
         }
         // A usable credential is a gate of its own, also when the probe is skipped.
@@ -755,7 +755,7 @@ async fn transition(
     }
     match input.to {
         ModelState::Deprecated => {
-            obj.doc.deprecated_at = Some(obj.doc.deprecated_at.unwrap_or_else(Utc::now));
+            obj.doc.deprecated_at = Some(obj.doc.deprecated_at.unwrap_or_else(Timestamp::now));
             obj.doc.successor_id = successor_id;
             if input.sunset_at.is_some() {
                 obj.doc.sunset_at = input.sunset_at;
@@ -1047,7 +1047,7 @@ pub struct PriceInput {
     pub windows: Vec<crate::model::PriceWindow>,
     /// When the price starts to apply. Default now. Prices never apply backwards.
     #[serde(default)]
-    pub effective_from: Option<DateTime<Utc>>,
+    pub effective_from: Option<Timestamp>,
     #[serde(default)]
     pub evidence_url: String,
     #[serde(default)]
@@ -1148,9 +1148,9 @@ pub async fn add_price_version(
         validate_rates(r)?;
     }
     validate_tiers_and_windows(&input.variants, &input.tiers, &input.windows).map_err(ApiError::invalid)?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let effective_from = input.effective_from.unwrap_or(now);
-    if effective_from < now - chrono::Duration::minutes(5) {
+    if effective_from < now - jiff::SignedDuration::from_mins(5) {
         return Err(ApiError::invalid("effective_from lies in the past; prices never apply backwards"));
     }
     let existing: Vec<Obj<Price>> = {
@@ -1189,7 +1189,7 @@ pub async fn add_price_version(
         )
         .await?;
     // A price in effect now replaces the active versions before it. They stay as history.
-    if status == PriceStatus::Active && effective_from <= now + chrono::Duration::seconds(1) {
+    if status == PriceStatus::Active && effective_from <= now + jiff::SignedDuration::from_secs(1) {
         for mut old in existing.into_iter().filter(|p| p.doc.status == PriceStatus::Active) {
             old.doc.status = PriceStatus::Superseded;
             let mut a = audit.clone();
@@ -1243,7 +1243,7 @@ async fn pin_price(
     let current = st
         .config
         .snapshot()
-        .price_at(&model.id, Utc::now())
+        .price_at(&model.id, Timestamp::now())
         .map(|p| p.version)
         .ok_or_else(|| ApiError::conflict("the model has no price in effect"))?;
     let mut tx = st.store.begin().await?;
@@ -1275,7 +1275,7 @@ async fn model_prices(
     let snap = st.config.snapshot();
     let id = params.get("id").ok_or_else(|| ApiError::not_found("model"))?;
     let model = st.store.get_obj::<Model>(id).await.map_err(|_| ApiError::not_found("model"))?;
-    let current = snap.price_at(&model.id, Utc::now()).map(|p| p.version);
+    let current = snap.price_at(&model.id, Timestamp::now()).map(|p| p.version);
     let mut out = Vec::new();
     for row in st.store.list(Price::KIND, ParentFilter::Is(&model.id), None, 1000).await? {
         let price: Obj<Price> = row.into_obj()?;
@@ -1292,7 +1292,7 @@ async fn model_prices(
 /// The price in effect for every model that has one.
 async fn current_prices(State(st): State<AdminState>, _p: Principal) -> Json<Vec<PriceView>> {
     let snap = st.config.snapshot();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut out: Vec<PriceView> = snap
         .models
         .values()

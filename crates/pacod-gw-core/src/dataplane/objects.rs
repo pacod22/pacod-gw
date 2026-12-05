@@ -24,8 +24,8 @@ use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use http_body_util::BodyExt;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -561,8 +561,8 @@ pub async fn files_create(State(gw): State<Arc<Gw>>, ClientIp(client): ClientIp,
                     detail: json!({}),
                     cost: None,
                     currency: String::new(),
-                    created_at: Utc::now(),
-                    updated_at: Utc::now(),
+                    created_at: Timestamp::now(),
+                    updated_at: Timestamp::now(),
                     settled_at: None,
                 };
                 store(&gw)?.object_insert(&record).await.map_err(|_| {
@@ -719,7 +719,7 @@ const SETTLE_LINES: usize = 500;
 pub(super) struct ItemAudit {
     asked: Option<bool>,
     draw: f64,
-    now: DateTime<Utc>,
+    now: Timestamp,
     plan: Option<audit::AuditPlan>,
     items: Vec<PendingItem>,
 }
@@ -739,7 +739,7 @@ impl ItemAudit {
         caller.workspace.settings.audit.objects.then(|| Self {
             asked: common::audit_asked(headers),
             draw: common::draw(),
-            now: Utc::now(),
+            now: Timestamp::now(),
             plan: None,
             items: Vec::new(),
         })
@@ -775,7 +775,7 @@ impl ItemAudit {
             sent_truncated,
             resolution,
             erased: false,
-            expires_at: self.now + chrono::Duration::days(i64::from(plan.retention_days)),
+            expires_at: self.now + jiff::SignedDuration::from_hours(24 * (i64::from(plan.retention_days))),
         });
         self.plan.get_or_insert(plan);
         true
@@ -933,7 +933,7 @@ async fn create_batch(
     let mut items = BTreeMap::new();
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(b"{\"requests\":[");
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut audit = ItemAudit::new(caller, headers);
     for (i, item) in request.requests.iter().enumerate() {
         if !valid_custom_id(&item.custom_id) {
@@ -1334,9 +1334,9 @@ async fn settle_one(gw: &Arc<Gw>, o: &ProviderObject) -> anyhow::Result<bool> {
     // case the provider's clock disagrees with ours.
     let ended_at = object["ended_at"]
         .as_str()
-        .and_then(|t| t.parse::<DateTime<Utc>>().ok())
-        .unwrap_or_else(Utc::now)
-        .clamp(o.created_at, Utc::now());
+        .and_then(|t| t.parse::<Timestamp>().ok())
+        .unwrap_or_else(Timestamp::now)
+        .clamp(o.created_at, Timestamp::now());
     let batch_url = provider.doc.managed_url("v1/messages/batches");
     let settle = |line: &[u8], request: ItemRequest<'_>| {
         let capture = recording.as_ref().and_then(|r| r.capture(o, &batch_url, "/v1/messages", line, request));
@@ -1517,7 +1517,7 @@ fn settle_item(
     o: &ProviderObject,
     provider: &ProviderRt,
     line: &[u8],
-    ended_at: DateTime<Utc>,
+    ended_at: Timestamp,
     capture: Option<audit::AuditCapture>,
 ) -> anyhow::Result<f64> {
     use pacod_gw_events::usage::status;
@@ -1562,7 +1562,7 @@ pub(super) fn item_event(
     o: &ProviderObject,
     provider: &ProviderRt,
     custom_id: &str,
-    ended_at: DateTime<Utc>,
+    ended_at: Timestamp,
     interface: &str,
     path: &str,
 ) -> pacod_gw_events::UsageEvent {
@@ -1605,8 +1605,7 @@ pub(super) fn settle_event(
     }
     let item = &o.detail["items"][custom_id];
     // The price in effect when the batch was created, at its batch rate.
-    let priced_at =
-        o.detail["priced_at"].as_str().and_then(|t| t.parse::<DateTime<Utc>>().ok()).unwrap_or(o.created_at);
+    let priced_at = o.detail["priced_at"].as_str().and_then(|t| t.parse::<Timestamp>().ok()).unwrap_or(o.created_at);
     let model = item["model_id"].as_str().and_then(|id| snap.models.get(id));
     if e.usage_source == "provider" {
         let costed = match model {
@@ -1647,7 +1646,7 @@ pub(super) fn settle_event(
             tool: None,
             agent: ws.agents.get(&e.agent_id).map(|a| a.id.as_str()),
         };
-        let applicable = gw.limits.applicable(&subjects, Utc::now());
+        let applicable = gw.limits.applicable(&subjects, Timestamp::now());
         gw.limits.settle_counted(applicable, &e.usage, e.cost_reporting.or(e.cost));
     }
     let record = capture.map(|c| c.finish(&e, Value::Null, audit::outcome_of(&e)));

@@ -33,7 +33,7 @@ pub fn hostname() -> String {
 /// figures and their spools would be indistinguishable. A process that has stopped
 /// heart-beating is waited out, at most `ALIVE_SECONDS`.
 pub async fn claim(store: &Store, info: &InstanceInfo, applied_version: i64) -> anyhow::Result<()> {
-    let mut seen: Option<chrono::DateTime<chrono::Utc>> = None;
+    let mut seen: Option<jiff::Timestamp> = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(ALIVE_SECONDS as u64 + 5);
     loop {
         if store.instance_heartbeat(&info.heartbeat(applied_version)).await? {

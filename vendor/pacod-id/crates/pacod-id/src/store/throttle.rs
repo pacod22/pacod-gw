@@ -1,7 +1,7 @@
 //! Fixed-window counters with a lock, shared by every instance. Sign-in failures
 //! and mail requests are rare enough that a row update per event costs nothing.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 
 use super::{Store, StoreError};
@@ -12,7 +12,7 @@ pub struct Hit {
     /// Events in the current window, this one included.
     pub count: i32,
     /// Set when the limit was reached: until when the key is locked.
-    pub locked_until: Option<DateTime<Utc>>,
+    pub locked_until: Option<Timestamp>,
 }
 
 impl Store {
@@ -106,7 +106,7 @@ impl Store {
     }
 
     /// Until when `(bucket, key)` is locked, if it is.
-    pub async fn throttle_locked(&self, bucket: &str, key: &str) -> Result<Option<DateTime<Utc>>, StoreError> {
+    pub async fn throttle_locked(&self, bucket: &str, key: &str) -> Result<Option<Timestamp>, StoreError> {
         let row =
             sqlx::query("SELECT locked_until FROM throttle WHERE bucket = $1 AND key = $2 AND locked_until > now()")
                 .bind(bucket)

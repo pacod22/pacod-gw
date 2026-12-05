@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -48,7 +48,7 @@ pub struct VersionInfo {
     pub version: u32,
     pub comment: String,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -356,7 +356,7 @@ fn build_template(
             spec: input.spec,
             comment: input.comment,
             created_by: ctx.actor.to_owned(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         });
         doc.current_version = version;
         // Old versions are dropped from the front; the current one is the newest.
@@ -1036,7 +1036,7 @@ async fn clone_template(
             spec,
             comment: format!("copied from {}", source.doc.name),
             created_by: p.id.clone(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }],
         status: Status::Active,
     };

@@ -8,7 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use crate::v1::{
@@ -131,9 +133,9 @@ fn display_name(name: &str) -> String {
     name.split_once(": ").map(|(_, n)| n).unwrap_or(name).trim().to_owned()
 }
 
-fn date(s: &str) -> Option<DateTime<Utc>> {
-    let day = NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()?;
-    Some(day.and_hms_opt(0, 0, 0)?.and_utc())
+fn date(s: &str) -> Option<Timestamp> {
+    let day = Date::strptime("%Y-%m-%d", s.get(..10)?).ok()?;
+    day.to_zoned(TimeZone::UTC).ok().map(|z| z.timestamp())
 }
 
 /// A price string per token or per unit. `None` for a missing or zero price; `Err` for a

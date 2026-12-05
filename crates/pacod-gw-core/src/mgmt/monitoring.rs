@@ -9,7 +9,7 @@
 use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -57,8 +57,8 @@ pub struct InstanceLive {
     pub hostname: String,
     pub software_version: String,
     pub applied_version: i64,
-    pub started_at: DateTime<Utc>,
-    pub heartbeat_at: DateTime<Utc>,
+    pub started_at: Timestamp,
+    pub heartbeat_at: Timestamp,
     /// Absent while the instance has not published figures, for example right after its
     /// start or when it runs an older version.
     pub figures: Option<InstanceFigures>,
@@ -67,7 +67,7 @@ pub struct InstanceLive {
 /// One instance's own figures.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct InstanceFigures {
-    pub taken_at: Option<DateTime<Utc>>,
+    pub taken_at: Option<Timestamp>,
     #[serde(flatten)]
     pub traffic: LiveSnapshot,
     pub config_version: i64,
@@ -166,8 +166,7 @@ fn alert(id: String, severity: &str, kind: &str, title: String, detail: String) 
 /// Holiday calendars that providers bill by and that lack this year's dates, or next year's
 /// from December on: countries publish them year by year, and without them holidays are billed
 /// at peak rates.
-pub fn holiday_alerts(snap: &crate::snapshot::Snapshot, now: chrono::DateTime<Utc>) -> Vec<Alert> {
-    use chrono::Datelike;
+pub fn holiday_alerts(snap: &crate::snapshot::Snapshot, now: jiff::Timestamp) -> Vec<Alert> {
     let mut by_calendar: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
     for p in snap.providers.values() {
         if let Some(name) = p.doc.holidays.as_deref() {
@@ -190,11 +189,8 @@ pub fn holiday_alerts(snap: &crate::snapshot::Snapshot, now: chrono::DateTime<Ut
             ));
             continue;
         };
-        let local = calendar
-            .time_zone
-            .parse::<chrono_tz::Tz>()
-            .map_or(now.date_naive(), |tz| now.with_timezone(&tz).date_naive());
-        let has = |year: i32| calendar.dates.iter().any(|d| d.year() == year);
+        let local = now.to_zoned(crate::tz::get(&calendar.time_zone).unwrap_or(jiff::tz::TimeZone::UTC)).date();
+        let has = |year: i16| calendar.dates.iter().any(|d| d.year() == year);
         let missing = if !has(local.year()) {
             Some(local.year())
         } else if local.month() == 12 && !has(local.year() + 1) {
@@ -221,8 +217,6 @@ pub fn holiday_alerts(snap: &crate::snapshot::Snapshot, now: chrono::DateTime<Ut
 #[cfg(test)]
 mod holiday_tests {
     use std::sync::Arc;
-
-    use chrono::TimeZone;
 
     use super::*;
     use crate::snapshot::{ProviderRt, Snapshot};
@@ -253,7 +247,8 @@ mod holiday_tests {
         // The default settings hold China's 2026 holidays.
         let mut snap = Snapshot::default();
         snap.providers.insert("prv_deepseek".into(), provider("deepseek", Some("cn")));
-        let at = |y, m, d| Utc.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap();
+        let at =
+            |y, m, d| jiff::civil::date(y, m, d).at(12, 0, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).unwrap().timestamp();
         assert!(holiday_alerts(&snap, at(2026, 10, 11)).is_empty(), "2026 is there");
         let december = holiday_alerts(&snap, at(2026, 12, 2));
         assert_eq!(december.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["holidays:cn:2027"]);
@@ -289,7 +284,7 @@ pub(crate) struct Member {
 /// The running instances, this one first. Without the database only this one is known.
 pub(crate) async fn members(st: &AdminState) -> Vec<Member> {
     let me = st.boot.instance_id.as_str();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let records = st.store.instance_records(ALIVE_SECONDS).await.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "reading the instance registry failed; showing this instance only");
         Vec::new()
@@ -300,7 +295,7 @@ pub(crate) async fn members(st: &AdminState) -> Vec<Member> {
         .into_iter()
         .filter(|r| r.row.id != me)
         .map(|r| {
-            let fresh = r.live_at.is_some_and(|t| (now - t).num_seconds() < ALIVE_SECONDS);
+            let fresh = r.live_at.is_some_and(|t| now.duration_since(t).as_secs() < ALIVE_SECONDS);
             let report = if fresh { r.live.as_ref().and_then(LiveReport::parse) } else { None };
             Member { row: r.row, report }
         })
@@ -471,7 +466,7 @@ async fn health(
 /// see the limit alerts of the organisations and workspaces they can read.
 async fn alerts(State(st): State<AdminState>, p: Principal) -> ApiResult<Json<Vec<Alert>>> {
     let snap = st.config.snapshot();
-    let now = Utc::now();
+    let now = Timestamp::now();
     let all = platform_reader(&p);
     let mut out: Vec<Alert> = Vec::new();
 
@@ -537,17 +532,18 @@ async fn alerts(State(st): State<AdminState>, p: Principal) -> ApiResult<Json<Ve
                     format!("The model \"{}\" has no price", m.doc.name),
                     "Its calls are recorded without a cost. Set a price, or mark the model as free.".into(),
                 )),
-                Some(p) if !p.pinned && (now - p.checked_at()).num_days() > stale_days => out.push(alert(
-                    format!("price_stale:{}", m.id),
-                    "info",
-                    "price_stale",
-                    format!(
-                        "The price of \"{}\" was last checked {} days ago",
-                        m.doc.name,
-                        (now - p.checked_at()).num_days()
-                    ),
-                    format!("It has not changed or been confirmed for more than {stale_days} days."),
-                )),
+                Some(p) if !p.pinned && (now.duration_since(p.checked_at()).as_secs() / 86_400) > stale_days => out
+                    .push(alert(
+                        format!("price_stale:{}", m.id),
+                        "info",
+                        "price_stale",
+                        format!(
+                            "The price of \"{}\" was last checked {} days ago",
+                            m.doc.name,
+                            (now.duration_since(p.checked_at()).as_secs() / 86_400)
+                        ),
+                        format!("It has not changed or been confirmed for more than {stale_days} days."),
+                    )),
                 Some(_) => {}
             }
         }
@@ -682,7 +678,7 @@ async fn alerts(State(st): State<AdminState>, p: Principal) -> ApiResult<Json<Ve
                 format!(
                     "Its last heartbeat from host {} was at {} UTC. If it was stopped on purpose, it is forgotten after {KEEP_STOPPED_HOURS} hours.",
                     row.hostname,
-                    row.heartbeat_at.format("%Y-%m-%d %H:%M:%S")
+                    row.heartbeat_at.strftime("%Y-%m-%d %H:%M:%S")
                 ),
             );
             a.instance_id = Some(row.id);
@@ -719,7 +715,7 @@ fn instance_alerts(m: &Member, mine: &SecretChecks) -> Vec<Alert> {
         a.instance_id = Some(id.clone());
         out.push(a);
     };
-    if m.row.conflict_at.is_some_and(|t| (Utc::now() - t).num_seconds() < 60) {
+    if m.row.conflict_at.is_some_and(|t| Timestamp::now().duration_since(t).as_secs() < 60) {
         push(
             "instance_conflict",
             "critical",

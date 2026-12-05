@@ -11,10 +11,9 @@ pacod-broker-client.workspace = true
 pacod-gw-logging.workspace = true
 anyhow.workspace = true
 axum.workspace = true
-chrono.workspace = true
 futures-util.workspace = true
-# The broker client's time type: usage reports carry the instant of the call.
-jiff = { version = "0.2", features = ["serde"] }
+# Time, as the broker client's types carry it (0.2, the workspace's).
+jiff.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

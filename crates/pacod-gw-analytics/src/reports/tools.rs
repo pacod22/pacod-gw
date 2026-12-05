@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::ToolCallRecord;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -24,8 +24,8 @@ pub(super) const TOOL_CALLS: &str = "tool_calls FINAL";
 
 #[derive(Serialize)]
 struct ToolCallPage {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     limit: u64,
     tool_calls: Vec<ToolCallRecord>,
     /// Pass as `cursor` to get the next page; `null` on the last page.
@@ -116,8 +116,8 @@ struct ToolRow {
 
 #[derive(Serialize)]
 struct ToolBreakdown {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     by: String,
     limit: u64,
     rows: Vec<ToolRow>,

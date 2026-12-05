@@ -1,4 +1,4 @@
-//! The log, in the shared pacod convention (pacod-demo/docs/LOGGING.md): one event per line on
+//! The log, in the shared pacod convention (pacod-stack/docs/LOGGING.md): one event per line on
 //! standard output, as JSON or as text.
 //!
 //! - `PID_LOG`: a level (`debug`, `info`, `warn`, `error`; any case, `warning` is `warn`) or an
@@ -184,7 +184,7 @@ fn key(name: &str) -> String {
 
 /// RFC 3339, UTC, milliseconds, `Z`.
 fn timestamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::clock::Timestamp::now().to_rfc3339_millis()
 }
 
 /// A value for a text line: strings bare unless they hold a space, a quote, `=` or a line break

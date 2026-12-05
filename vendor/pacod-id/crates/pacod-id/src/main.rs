@@ -141,8 +141,8 @@ async fn main() -> anyhow::Result<()> {
                             k.kid,
                             k.alg,
                             k.state,
-                            k.activates_at.format("%Y-%m-%d %H:%M"),
-                            k.retires_at.map(|t| format!("retires {}", t.format("%Y-%m-%d %H:%M"))).unwrap_or_default()
+                            k.activates_at.to_minute(),
+                            k.retires_at.map(|t| format!("retires {}", t.to_minute())).unwrap_or_default()
                         );
                     }
                 }

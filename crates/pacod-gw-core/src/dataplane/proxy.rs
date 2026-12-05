@@ -577,7 +577,7 @@ async fn relay(
             &caller.workspace,
             template,
             params.audit,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             audit::Unrecordable::Session,
         ) {
             return Err(GwError::not_allowed(
@@ -594,7 +594,7 @@ async fn relay(
             &caller.workspace,
             template,
             params.audit,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             audit::Unrecordable::Batch,
         )
     {

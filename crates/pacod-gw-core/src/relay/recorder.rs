@@ -219,7 +219,8 @@ impl CallRecorder {
             Pricing::Priced(price) => {
                 // The variant the provider reported, or else the one the clock selects at the
                 // call's start (off-peak hours): the same for every price of this call.
-                let started: chrono::DateTime<chrono::Utc> = self.timeline.wall_start.into();
+                let started =
+                    jiff::Timestamp::try_from(self.timeline.wall_start).unwrap_or_else(|_| jiff::Timestamp::now());
                 let variant = if self.price_variant.is_empty() {
                     price.window_variant(started, self.holidays.as_deref()).unwrap_or_default()
                 } else {

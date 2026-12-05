@@ -49,7 +49,7 @@ async fn list(State(st): State<Shared>, actor: Actor, Query(q): Query<ListQuery>
     for r in &rows {
         entries.push(json!({
             "id": r.try_get::<i64, _>("id")?,
-            "at": r.try_get::<chrono::DateTime<chrono::Utc>, _>("at")?,
+            "at": r.try_get::<crate::clock::Timestamp, _>("at")?,
             "actor": r.try_get::<String, _>("actor")?,
             "actor_kind": r.try_get::<String, _>("actor_kind")?,
             "action": r.try_get::<String, _>("action")?,

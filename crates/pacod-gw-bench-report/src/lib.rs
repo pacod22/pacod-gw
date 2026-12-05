@@ -49,7 +49,7 @@ pub struct Report {
     pub name: String,
     #[serde(default)]
     pub description: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: jiff::Timestamp,
     pub producer: Producer,
     /// Who ran it, as the benchmark knows them. Who published it is the gateway's to record: a
     /// report published and the same report uploaded from its file are one report.

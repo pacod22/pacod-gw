@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -246,7 +246,7 @@ impl Resource for RoleBinding {
 pub struct AdminTokenInput {
     pub name: String,
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     #[serde(default)]
     pub status: Status,
 }
@@ -256,7 +256,7 @@ pub struct AdminTokenView {
     pub name: String,
     /// The last four characters of the token.
     pub hint: String,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     pub status: Status,
 }
 

@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use crate::ids::normalise_model_id;
@@ -101,9 +103,9 @@ fn kind(mode: Option<&str>) -> Option<ModelKind> {
 }
 
 /// A date of the list (`2026-11-30`) as the start of that day in UTC.
-fn date(s: &str) -> Option<DateTime<Utc>> {
-    let day = NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()?;
-    Some(day.and_hms_opt(0, 0, 0)?.and_utc())
+fn date(s: &str) -> Option<Timestamp> {
+    let day = Date::strptime("%Y-%m-%d", s.trim()).ok()?;
+    day.to_zoned(TimeZone::UTC).ok().map(|z| z.timestamp())
 }
 
 /// A rate per token as one per million tokens; zero, LiteLLM's word for "not charged", is none.

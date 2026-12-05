@@ -56,7 +56,7 @@ pub async fn export(store: &Store) -> anyhow::Result<Value> {
     let manifest = Manifest::from_yaml(crate::identity::MANIFEST).context("authz/gw.yaml")?.source().clone();
     Ok(json!({
         "format": FORMAT,
-        "exported_at": chrono::Utc::now(),
+        "exported_at": jiff::Timestamp::now(),
         "config_version": view.config_version,
         "manifest": manifest,
         "settings": settings,

@@ -1,6 +1,6 @@
 //! The full record of an audited call (concept section 14.6).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,8 +44,8 @@ pub struct AuditRecord {
     pub audit_id: String,
     /// The id of the usage event of the same call.
     pub event_id: Uuid,
-    pub timestamp: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub timestamp: Timestamp,
+    pub expires_at: Timestamp,
 
     pub organisation_id: String,
     pub workspace_id: String,

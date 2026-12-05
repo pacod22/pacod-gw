@@ -1,7 +1,7 @@
 //! What probing tool servers saw (`connector_probe_runs`, `connector_probes`), outside the
 //! configuration.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use sqlx::Row;
 
@@ -11,7 +11,7 @@ use super::{Store, StoreError};
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProbeRun {
     pub owner_id: String,
-    pub probed_at: DateTime<Utc>,
+    pub probed_at: Timestamp,
     pub version: String,
     pub ok: bool,
     pub problem: String,
@@ -24,8 +24,8 @@ pub struct ProbedItem {
     pub item: String,
     pub definition: Value,
     pub hash: String,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
 }
 
 impl Store {
@@ -35,7 +35,7 @@ impl Store {
         owner_id: &str,
         version: &str,
         items: &[(String, Value, String)],
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool().begin().await?;
         if !items.is_empty() {
@@ -52,7 +52,7 @@ impl Store {
             )
             .bind(owner_id)
             .bind(Value::Array(batch))
-            .bind(at)
+            .bind(crate::db_time::to_pg(at))
             .execute(&mut *tx)
             .await?;
         }
@@ -63,7 +63,7 @@ impl Store {
                  SET probed_at = $2, version = $3, ok = true, problem = '', tools = $4",
         )
         .bind(owner_id)
-        .bind(at)
+        .bind(crate::db_time::to_pg(at))
         .bind(version)
         .bind(items.len() as i32)
         .execute(&mut *tx)
@@ -73,14 +73,14 @@ impl Store {
     }
 
     /// Records a probe that failed. What earlier probes saw stays.
-    pub async fn probe_failed(&self, owner_id: &str, problem: &str, at: DateTime<Utc>) -> Result<(), StoreError> {
+    pub async fn probe_failed(&self, owner_id: &str, problem: &str, at: Timestamp) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO connector_probe_runs (owner_id, probed_at, ok, problem)
              VALUES ($1, $2, false, $3)
              ON CONFLICT (owner_id) DO UPDATE SET probed_at = $2, ok = false, problem = $3",
         )
         .bind(owner_id)
-        .bind(at)
+        .bind(crate::db_time::to_pg(at))
         .bind(problem)
         .execute(self.pool())
         .await?;
@@ -116,8 +116,8 @@ impl Store {
                 item: r.get("item"),
                 definition: r.get("definition"),
                 hash: r.get("hash"),
-                first_seen: r.get("first_seen"),
-                last_seen: r.get("last_seen"),
+                first_seen: crate::db_time::from_pg(r.get("first_seen")),
+                last_seen: crate::db_time::from_pg(r.get("last_seen")),
             })
             .collect();
         Ok((run.as_ref().map(run_of), items))
@@ -136,7 +136,7 @@ impl Store {
 fn run_of(r: &sqlx::postgres::PgRow) -> ProbeRun {
     ProbeRun {
         owner_id: r.get("owner_id"),
-        probed_at: r.get("probed_at"),
+        probed_at: crate::db_time::from_pg(r.get("probed_at")),
         version: r.get("version"),
         ok: r.get("ok"),
         problem: r.get("problem"),

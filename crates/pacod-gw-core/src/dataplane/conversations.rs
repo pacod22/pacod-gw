@@ -12,8 +12,8 @@ use axum::extract::{Path, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
-use chrono::Utc;
 use http_body_util::BodyExt;
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::Gw;
@@ -146,7 +146,7 @@ fn missing(id: &str) -> GwError {
 
 /// A conversation as OpenAI writes one.
 fn object_of(c: &Conversation) -> Value {
-    json!({ "id": c.id, "object": "conversation", "created_at": c.created_at.timestamp(), "metadata": c.metadata })
+    json!({ "id": c.id, "object": "conversation", "created_at": c.created_at.as_second(), "metadata": c.metadata })
 }
 
 /// An item as the caller reads it: with its id.
@@ -237,13 +237,14 @@ async fn act(
     if action.writes() && !settings.keeps_responses() {
         return Err(super::state::not_kept("conversation", settings));
     }
-    let expires_at = Utc::now() + chrono::Duration::days(settings.responses_retention_days.into());
+    let expires_at =
+        Timestamp::now() + jiff::SignedDuration::from_hours(24 * i64::from(settings.responses_retention_days));
     match action {
         Action::Create => {
             let body = body_of(bytes)?;
             let metadata = metadata_of(body.get("metadata"))?;
             let items = items_of(body.get("items"), params, false)?;
-            let now = Utc::now();
+            let now = Timestamp::now();
             let c = Conversation {
                 id: format!("conv_{}", uuid::Uuid::now_v7().simple()),
                 organisation_id: caller.key.organisation_id.clone(),

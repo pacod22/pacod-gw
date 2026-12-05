@@ -1,7 +1,7 @@
 //! Benchmark reports: what a benchmark published or a platform admin uploaded. Each is kept as
 //! sent; the columns are what the console's list shows.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::Row;
 
@@ -15,8 +15,8 @@ pub struct BenchmarkSummary {
     pub schema: String,
     pub schema_minor: i32,
     pub report_id: String,
-    pub created_at: DateTime<Utc>,
-    pub imported_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub imported_at: Timestamp,
     /// `push` or `upload`.
     pub source: String,
     /// The caller that gave it to the gateway: its id and name.
@@ -47,8 +47,8 @@ fn summary(r: &sqlx::postgres::PgRow) -> Result<BenchmarkSummary, sqlx::Error> {
         schema: r.try_get("schema")?,
         schema_minor: r.try_get("schema_minor")?,
         report_id: r.try_get("report_id")?,
-        created_at: r.try_get("created_at")?,
-        imported_at: r.try_get("imported_at")?,
+        created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+        imported_at: r.try_get("imported_at").map(crate::db_time::from_pg)?,
         source: r.try_get("source")?,
         published_by: r.try_get("published_by")?,
         published_by_name: r.try_get("published_by_name")?,
@@ -72,18 +72,19 @@ impl Store {
         s: &BenchmarkSummary,
         document: &[u8],
     ) -> Result<(BenchmarkSummary, bool), StoreError> {
-        let inserted = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO benchmark_reports ({SUMMARY}, document)
              VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
              ON CONFLICT (digest) DO NOTHING
              RETURNING {SUMMARY}"
-        ))
+        )))
         .bind(&s.id)
         .bind(&s.name)
         .bind(&s.schema)
         .bind(s.schema_minor)
         .bind(&s.report_id)
-        .bind(s.created_at)
+        .bind(crate::db_time::to_pg(s.created_at))
         .bind(&s.source)
         .bind(&s.published_by)
         .bind(&s.published_by_name)
@@ -103,10 +104,12 @@ impl Store {
         if let Some(row) = inserted {
             return Ok((summary(&row)?, true));
         }
-        let row = sqlx::query(&format!("SELECT {SUMMARY} FROM benchmark_reports WHERE digest = $1"))
-            .bind(&s.digest)
-            .fetch_one(self.pool())
-            .await?;
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row =
+            sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {SUMMARY} FROM benchmark_reports WHERE digest = $1")))
+                .bind(&s.digest)
+                .fetch_one(self.pool())
+                .await?;
         Ok((summary(&row)?, false))
     }
 
@@ -116,9 +119,10 @@ impl Store {
         before: Option<&str>,
         limit: i64,
     ) -> Result<Vec<BenchmarkSummary>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {SUMMARY} FROM benchmark_reports WHERE ($1::text IS NULL OR id < $1) ORDER BY id DESC LIMIT $2"
-        ))
+        )))
         .bind(before)
         .bind(limit)
         .fetch_all(self.pool())
@@ -128,10 +132,13 @@ impl Store {
 
     /// One report: its summary and the document as it was sent.
     pub async fn benchmark_report(&self, id: &str) -> Result<Option<(BenchmarkSummary, Vec<u8>)>, StoreError> {
-        let row = sqlx::query(&format!("SELECT {SUMMARY}, document FROM benchmark_reports WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(self.pool())
-            .await?;
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {SUMMARY}, document FROM benchmark_reports WHERE id = $1"
+        )))
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await?;
         match row {
             Some(r) => Ok(Some((summary(&r)?, r.try_get("document")?))),
             None => Ok(None),

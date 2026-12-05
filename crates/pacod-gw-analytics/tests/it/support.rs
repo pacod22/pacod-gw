@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_analytics::storage::{Binds, ClickHouse};
 use pacod_gw_analytics::{AppState, Config};
 use pacod_gw_events::ingest::{AUDIT_PATH, BATCH_ID_HEADER, INTERNAL_TOKEN_HEADER, NDJSON, TOOL_PATH, USAGE_PATH};
@@ -212,8 +212,8 @@ pub fn ndjson<T: Serialize>(records: &[T]) -> String {
     records.iter().map(|record| serde_json::to_string(record).expect("serialisable") + "\n").collect()
 }
 
-pub fn at(time: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(time).expect("valid time").with_timezone(&Utc)
+pub fn at(time: &str) -> Timestamp {
+    time.parse().expect("valid time")
 }
 
 /// The id of fixture event `number`.

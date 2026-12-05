@@ -104,7 +104,7 @@ pub struct Totals {
 /// The totals of all events that match `filters`.
 async fn totals(clickhouse: &ClickHouse, filters: &Filters) -> Result<Totals, ClickHouseError> {
     let mut binds = Binds::new();
-    if let Some(source) = rollup::hourly(clickhouse, filters, &mut binds, chrono::Utc::now()).await? {
+    if let Some(source) = rollup::hourly(clickhouse, filters, &mut binds, jiff::Timestamp::now()).await? {
         let sql = format!("SELECT {} FROM ({source})", rollup::SOURCE_TOTALS);
         return clickhouse.fetch_one(&sql, &binds).await;
     }

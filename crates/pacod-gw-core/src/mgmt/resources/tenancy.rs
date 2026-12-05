@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -222,7 +222,7 @@ impl Resource for Workspace {
         }
         input.tag_keys.sort();
         input.tag_keys.dedup();
-        if input.time_zone.parse::<chrono_tz::Tz>().is_err() {
+        if !crate::tz::is_valid(&input.time_zone) {
             return Err(ApiError::invalid(format!("\"{}\" is not an IANA time zone", input.time_zone)));
         }
         check_settings(&input.settings, false, ctx.snap.organisations.get(ctx.scope.org()).map(|o| &**o))?;
@@ -317,7 +317,7 @@ pub struct KeyInput {
     #[serde(default)]
     pub max_concurrency: Option<u32>,
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// The workspace's tool bundles whose tools the key may call on `/mcp`. Empty: none.
     #[serde(default)]
     pub tool_bundles: Vec<String>,
@@ -342,10 +342,10 @@ pub struct KeyView {
     pub rate_class: Option<String>,
     pub inspect: InspectMode,
     pub max_concurrency: Option<u32>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     pub status: KeyStatus,
     /// After a rotation: until when the previous secret still works.
-    pub previous_secret_valid_until: Option<DateTime<Utc>>,
+    pub previous_secret_valid_until: Option<Timestamp>,
     pub tool_bundles: Vec<String>,
     pub agents: Vec<String>,
 }
@@ -432,7 +432,7 @@ impl Resource for ApiKey {
             max_concurrency: d.max_concurrency,
             expires_at: d.expires_at,
             status: d.status,
-            previous_secret_valid_until: d.prev_valid_until.filter(|t| *t > Utc::now()),
+            previous_secret_valid_until: d.prev_valid_until.filter(|t| *t > Timestamp::now()),
             tool_bundles: d.tool_bundles.clone(),
             agents: d.agents.clone(),
         }
@@ -538,7 +538,7 @@ async fn rotate_key(
     let secret = generate(API_KEY_PREFIX, id.trim_start_matches("key_")).full;
     let mut doc = existing.doc.clone();
     doc.prev_hmac = (grace > 0).then(|| doc.secret_hmac.clone());
-    doc.prev_valid_until = (grace > 0).then(|| Utc::now() + Duration::hours(i64::from(grace)));
+    doc.prev_valid_until = (grace > 0).then(|| Timestamp::now() + jiff::SignedDuration::from_hours(i64::from(grace)));
     doc.secret_hmac = hex::encode(st.boot.pepper.hash(&secret));
     doc.hint = hint_of(&secret);
 

@@ -88,7 +88,7 @@ async fn a_workspace_s_admins_erase_one_user_s_data() {
 }
 
 fn stored(id: &str, ws: &str, end_user: &str, user_id: &str) -> StoredResponse {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     StoredResponse {
         id: id.into(),
         organisation_id: String::new(),
@@ -103,7 +103,7 @@ fn stored(id: &str, ws: &str, end_user: &str, user_id: &str) -> StoredResponse {
         input: b"[]".to_vec(),
         response: b"{}".to_vec(),
         created_at: now,
-        expires_at: now + chrono::Duration::days(30),
+        expires_at: now + jiff::SignedDuration::from_hours(24 * 30),
     }
 }
 
@@ -152,7 +152,7 @@ async fn conversations_go_with_an_erasure_and_with_their_workspace() {
     let ws = gw.create(&format!("/orgs/{org}/workspaces"), json!({ "name": "prod" })).await.id;
     let other = gw.create(&format!("/orgs/{org}/workspaces"), json!({ "name": "test" })).await.id;
     let store = gw.app.gw.objects.clone().unwrap();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let conversation = |id: &str, ws: &str, end_user: &str| Conversation {
         id: id.into(),
         organisation_id: org.clone(),
@@ -163,7 +163,7 @@ async fn conversations_go_with_an_erasure_and_with_their_workspace() {
         metadata: json!({}),
         created_at: now,
         used_at: now,
-        expires_at: now + chrono::Duration::days(30),
+        expires_at: now + jiff::SignedDuration::from_hours(24 * 30),
     };
     let item = |id: &str, end_user: &str| ConversationItem {
         item_id: id.into(),

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sqlx::Row;
 
 use super::{Store, StoreError};
@@ -30,8 +30,8 @@ pub struct StoredResponse {
     pub input: Vec<u8>,
     /// The response object as the caller received it.
     pub response: Vec<u8>,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// The turns a response continues, as a call that names it needs them.
@@ -82,8 +82,8 @@ fn response_of(r: &sqlx::postgres::PgRow) -> Result<StoredResponse, sqlx::Error>
         status: r.try_get("status")?,
         input: r.try_get("input")?,
         response: r.try_get("response")?,
-        created_at: r.try_get("created_at")?,
-        expires_at: r.try_get("expires_at")?,
+        created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+        expires_at: r.try_get("expires_at").map(crate::db_time::from_pg)?,
     })
 }
 
@@ -106,8 +106,8 @@ pub(super) async fn insert(conn: &mut sqlx::PgConnection, r: &StoredResponse) ->
     .bind(&r.status)
     .bind(&r.input)
     .bind(&r.response)
-    .bind(r.created_at)
-    .bind(r.expires_at)
+    .bind(crate::db_time::to_pg(r.created_at))
+    .bind(crate::db_time::to_pg(r.expires_at))
     .execute(conn)
     .await?;
     Ok(())
@@ -122,9 +122,10 @@ impl Store {
 
     /// A workspace's response, unless it has expired.
     pub async fn response(&self, workspace_id: &str, id: &str) -> Result<Option<StoredResponse>, StoreError> {
-        let row = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM stored_responses WHERE workspace_id = $1 AND id = $2 AND expires_at > now()"
-        ))
+        )))
         .bind(workspace_id)
         .bind(id)
         .fetch_optional(self.pool())
@@ -161,10 +162,12 @@ impl Store {
             return Ok(Chain::Missing(missing));
         }
         let ids: Vec<String> = links.iter().map(|r| r.try_get("id")).collect::<Result<_, _>>()?;
-        let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM stored_responses WHERE id = ANY($1)"))
-            .bind(&ids)
-            .fetch_all(self.pool())
-            .await?;
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows =
+            sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM stored_responses WHERE id = ANY($1)")))
+                .bind(&ids)
+                .fetch_all(self.pool())
+                .await?;
         let mut by_id: HashMap<String, StoredResponse> =
             rows.iter().map(|r| response_of(r).map(|t| (t.id.clone(), t))).collect::<Result<_, _>>()?;
         // Oldest first: the reverse of the walk. A turn deleted between the two reads breaks
@@ -193,12 +196,15 @@ impl Store {
     /// Deletes the responses one user of a workspace was given. Returns how many.
     pub async fn responses_erase(&self, workspace_id: &str, whose: Whose<'_>) -> Result<u64, StoreError> {
         let (column, value) = whose.column();
-        let done = sqlx::query(&format!("DELETE FROM stored_responses WHERE workspace_id = $1 AND {column} = $2"))
-            .bind(workspace_id)
-            .bind(value)
-            .execute(self.pool())
-            .await?
-            .rows_affected();
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let done = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM stored_responses WHERE workspace_id = $1 AND {column} = $2"
+        )))
+        .bind(workspace_id)
+        .bind(value)
+        .execute(self.pool())
+        .await?
+        .rows_affected();
         Ok(done)
     }
 

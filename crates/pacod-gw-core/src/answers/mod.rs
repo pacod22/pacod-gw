@@ -207,7 +207,7 @@ mod tests {
     fn a_new_snapshot_says_which_workspaces_it_cleared() {
         use crate::snapshot::WorkspaceRt;
         let clear = |s: i64| ClearRt {
-            at: chrono::DateTime::from_timestamp(s, 0).unwrap(),
+            at: jiff::Timestamp::from_second(s).unwrap(),
             by: String::new(),
             by_kind: String::new(),
         };
@@ -250,8 +250,8 @@ mod tests {
             name: None,
             doc,
             version: 1,
-            created_at: chrono::Utc::now(),
-            updated_at: chrono::Utc::now(),
+            created_at: jiff::Timestamp::now(),
+            updated_at: jiff::Timestamp::now(),
         }
     }
 }

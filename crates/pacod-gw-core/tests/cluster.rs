@@ -44,7 +44,7 @@ fn by_name(states: &Value, name: &str) -> Value {
 /// Waits for the start of a minute's first two thirds, so that a test of a per-minute limit
 /// does not straddle two minutes.
 async fn early_in_a_minute() {
-    let second = chrono::Utc::now().timestamp() % 60;
+    let second = jiff::Timestamp::now().as_second() % 60;
     if second > 35 {
         tokio::time::sleep(Duration::from_secs((61 - second) as u64)).await;
     }

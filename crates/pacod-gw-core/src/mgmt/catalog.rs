@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use chrono::Utc;
+use jiff::Timestamp;
 use pacod_agg_catalog::{self as cat, Catalog, Format, Found};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -297,7 +297,7 @@ async fn propose(
 ) -> ApiResult<usize> {
     // The run's start as the database stamped it: `last_seen` is the database's time too, and
     // the two clocks need not agree.
-    let started = st.store.job_run(r.run_id).await?.map(|r| r.started_at).unwrap_or_else(Utc::now);
+    let started = st.store.job_run(r.run_id).await?.map(|r| r.started_at).unwrap_or_else(Timestamp::now);
     let mut proposed = 0;
     for (provider_id, vendor) in vendors {
         if shrunk.contains(vendor.as_str()) {
@@ -488,7 +488,11 @@ pub async fn read_file_when_due(st: &AdminState) -> anyhow::Result<()> {
 /// instance: an open run counts as in progress until it is older than any request can be.
 async fn upload_in_progress(st: &AdminState) -> anyhow::Result<bool> {
     let Some(open) = st.store.job_state(JOB_UPLOAD).await?.current_run else { return Ok(false) };
-    Ok(st.store.job_run(&open).await?.is_some_and(|r| Utc::now() - r.started_at < chrono::Duration::minutes(10)))
+    Ok(st
+        .store
+        .job_run(&open)
+        .await?
+        .is_some_and(|r| Timestamp::now().duration_since(r.started_at) < jiff::SignedDuration::from_mins(10)))
 }
 
 /// Closes runs still open when an upkeep round begins: their instance stopped during them.
@@ -514,7 +518,7 @@ pub async fn due(st: &AdminState) -> anyhow::Result<bool> {
     if state.run_requested {
         return Ok(true);
     }
-    Ok(st.boot.scheduled_catalog && st.config.snapshot().price_job.due(state.last_started_at, Utc::now()))
+    Ok(st.boot.scheduled_catalog && st.config.snapshot().price_job.due(state.last_started_at, Timestamp::now()))
 }
 
 /// One upkeep round's share: the models file when due, then the sync when due.
@@ -684,9 +688,9 @@ pub struct SyncView {
     pub seeded: Vec<String>,
     /// The active providers the sync covers: those with a vendor a catalogue lists.
     pub providers: Vec<String>,
-    pub last_started_at: Option<chrono::DateTime<Utc>>,
+    pub last_started_at: Option<jiff::Timestamp>,
     /// The next scheduled sync. Absent while it is switched off.
-    pub next_run_at: Option<chrono::DateTime<Utc>>,
+    pub next_run_at: Option<jiff::Timestamp>,
     pub run_requested: bool,
     pub running: bool,
 }
@@ -710,7 +714,7 @@ pub async fn view(st: &AdminState, job: &crate::model::PriceJob) -> ApiResult<Sy
     let next_run_at = job
         .enabled
         .then(|| {
-            let from = state.last_started_at.unwrap_or_else(Utc::now);
+            let from = state.last_started_at.unwrap_or_else(Timestamp::now);
             crate::model::pricejob::next_after(&job.schedule, &job.time_zone, from)
         })
         .flatten();

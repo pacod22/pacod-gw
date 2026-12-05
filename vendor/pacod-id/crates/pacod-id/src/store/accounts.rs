@@ -1,6 +1,6 @@
 //! Accounts, their one-time links, and the browsers they signed in on.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
@@ -10,7 +10,7 @@ use super::{Store, StoreError, Tx};
 pub struct Account {
     pub id: String,
     pub email: String,
-    pub email_verified_at: Option<DateTime<Utc>>,
+    pub email_verified_at: Option<Timestamp>,
     pub email_verified_source: String,
     pub display_name: String,
     pub locale: String,
@@ -19,8 +19,8 @@ pub struct Account {
     pub password_change_due: bool,
     pub signup_realm: String,
     pub last_realm: String,
-    pub created_at: DateTime<Utc>,
-    pub last_login_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub last_login_at: Option<Timestamp>,
 }
 
 impl Account {
@@ -170,7 +170,7 @@ impl Store {
         account: &str,
         email: &str,
         realm: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
         sqlx::query("DELETE FROM account_tokens WHERE account_id = $1 AND purpose = $2")
@@ -204,8 +204,8 @@ impl Store {
         .fetch_optional(self.pool())
         .await?;
         let Some(r) = r else { return Ok(None) };
-        let expires_at: DateTime<Utc> = r.try_get("expires_at")?;
-        if expires_at < Utc::now() {
+        let expires_at: Timestamp = r.try_get("expires_at")?;
+        if expires_at < Timestamp::now() {
             return Ok(None);
         }
         Ok(Some(AccountToken {

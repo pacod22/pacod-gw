@@ -88,7 +88,7 @@ impl Runner {
             .await?;
         let (true, true, Some(run_id)) = (lease.granted, lease.due, lease.run_id) else { return Ok(false) };
         tracing::info!(run_id, "retention run started");
-        let outcome = retention::run(clickhouse, &lease.work, chrono::Utc::now()).await;
+        let outcome = retention::run(clickhouse, &lease.work, jiff::Timestamp::now()).await;
         let (ok, message, result) = match outcome {
             Ok(done) => (true, String::new(), done),
             Err(e) => (false, format!("{e:#}"), serde_json::json!({})),
@@ -96,7 +96,7 @@ impl Runner {
         let report = JobResult {
             run_id: run_id.clone(),
             job: JOB_RETENTION.into(),
-            finished_at: chrono::Utc::now(),
+            finished_at: jiff::Timestamp::now(),
             ok,
             message,
             result,
@@ -118,7 +118,7 @@ impl Runner {
         if !(lease.granted && lease.due) {
             return Ok(false);
         }
-        let done = rollups::run(clickhouse, chrono::Utc::now()).await?;
+        let done = rollups::run(clickhouse, jiff::Timestamp::now()).await?;
         tracing::debug!(%done, "rollups rebuilt");
         Ok(true)
     }

@@ -192,7 +192,7 @@ impl Doc for WorkspaceIntentCatalogue {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ResponseCacheClear {
     /// Never moves backwards: a later clear keeps the later of the two times.
-    pub cleared_at: chrono::DateTime<chrono::Utc>,
+    pub cleared_at: jiff::Timestamp,
     /// The principal that cleared.
     pub by: String,
     #[serde(default)]

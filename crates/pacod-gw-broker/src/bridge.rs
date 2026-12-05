@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use chrono::Utc;
 use futures_util::StreamExt;
+use jiff::Timestamp;
 use pacod_broker_client::{Announcement, BrokerClient, LiveHandle, Provider, ProviderEvent, Running};
 use tokio::sync::{Mutex, Notify};
 
@@ -244,14 +244,14 @@ impl Bridge {
                 links.entry(m.name).or_insert(r);
             }
         }
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut tickets = self.tickets.lock().await;
         for (model, rid) in links {
             if tickets.get(&rid).is_none_or(|h| h.stale(now)) {
                 match consumer.resource(&rid).await {
                     Ok(v) => match v.ticket {
                         Some(t) => {
-                            tickets.insert(rid.clone(), Held::new(t, Utc::now()));
+                            tickets.insert(rid.clone(), Held::new(t, Timestamp::now()));
                         }
                         None => continue,
                     },
@@ -273,7 +273,7 @@ impl Bridge {
                     _ => break,
                 }
             }
-            let reports = held.take(events, self.cfg.sample_per_hour, Utc::now());
+            let reports = held.take(events, self.cfg.sample_per_hour, Timestamp::now());
             if reports.is_empty() {
                 continue;
             }
@@ -297,7 +297,7 @@ impl Bridge {
             return Ok(());
         }
         let mut cursor = self.calls.lock().await;
-        let c = cursor.get_or_insert_with(|| Cursor::new(Utc::now() - self.cfg.evidence_every * 2));
+        let c = cursor.get_or_insert_with(|| Cursor::new(Timestamp::now() - self.cfg.evidence_every * 2));
         let mut events = Vec::new();
         let mut next: Option<String> = None;
         for _ in 0..5 {
@@ -316,8 +316,8 @@ impl Bridge {
                 _ => break,
             }
         }
-        let now = Utc::now();
-        let hour = now.timestamp() / 3600;
+        let now = Timestamp::now();
+        let hour = now.as_second() / 3600;
         let mut witness = Vec::new();
         for e in c.take(events) {
             let Some(ticket) = e["broker_ticket"].as_str().filter(|t| !t.is_empty()) else { continue };

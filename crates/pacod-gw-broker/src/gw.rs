@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use chrono::{DateTime, Utc};
 use futures_util::{Stream, StreamExt};
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -91,7 +91,7 @@ pub struct Model {
 pub struct Price {
     pub version: u32,
     pub currency: String,
-    pub effective_from: DateTime<Utc>,
+    pub effective_from: Timestamp,
     #[serde(default)]
     pub status: String,
     #[serde(flatten)]
@@ -231,16 +231,11 @@ impl Gw {
     }
 
     /// Calls to `model` (a gw model name) from `from` on, newest first, a page at a time.
-    pub async fn requests(
-        &self,
-        model: &str,
-        from: DateTime<Utc>,
-        cursor: Option<&str>,
-    ) -> anyhow::Result<RequestPage> {
+    pub async fn requests(&self, model: &str, from: Timestamp, cursor: Option<&str>) -> anyhow::Result<RequestPage> {
         let mut q = vec![
             ("model", model.to_string()),
-            ("from", from.to_rfc3339()),
-            ("to", Utc::now().to_rfc3339()),
+            ("from", pacod_gw_logging::time_text::rfc3339(from)),
+            ("to", pacod_gw_logging::time_text::rfc3339(Timestamp::now())),
             ("limit", "1000".to_string()),
         ];
         if let Some(c) = cursor {
@@ -251,8 +246,12 @@ impl Gw {
 
     /// The calls that quoted a pacod-broker ticket, ticket included, from `from` on, newest
     /// first (`/broker/calls`, the broker_bridge role).
-    pub async fn broker_calls(&self, from: DateTime<Utc>, cursor: Option<&str>) -> anyhow::Result<RequestPage> {
-        let mut q = vec![("from", from.to_rfc3339()), ("to", Utc::now().to_rfc3339()), ("limit", "1000".to_string())];
+    pub async fn broker_calls(&self, from: Timestamp, cursor: Option<&str>) -> anyhow::Result<RequestPage> {
+        let mut q = vec![
+            ("from", pacod_gw_logging::time_text::rfc3339(from)),
+            ("to", pacod_gw_logging::time_text::rfc3339(Timestamp::now())),
+            ("limit", "1000".to_string()),
+        ];
         if let Some(c) = cursor {
             q.push(("cursor", c.to_string()));
         }

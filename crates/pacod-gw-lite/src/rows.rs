@@ -5,7 +5,7 @@
 //! key-encryption key made for this process, and client keys are hashed with a pepper made for
 //! this process; both are forgotten when it ends.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_core::crypto::envelope::{self, Kek};
 use pacod_gw_core::crypto::keys::Pepper;
 use pacod_gw_core::model::settings::GLOBAL_SETTINGS_ID;
@@ -42,7 +42,7 @@ fn rate_class_name(client: &str) -> String {
 /// A client key's allow-list of pools when it may use none: no pool has this name.
 const NO_POOL: &str = "-";
 
-fn row<T: Doc>(id: impl Into<String>, parent: Option<&str>, doc: Value, now: DateTime<Utc>) -> Row {
+fn row<T: Doc>(id: impl Into<String>, parent: Option<&str>, doc: Value, now: Timestamp) -> Row {
     Row {
         id: id.into(),
         kind: T::KIND.to_owned(),
@@ -57,7 +57,7 @@ fn row<T: Doc>(id: impl Into<String>, parent: Option<&str>, doc: Value, now: Dat
 
 /// Every row of the configuration.
 pub fn rows(cfg: &Config, kek: &Kek, pepper: &Pepper) -> anyhow::Result<Vec<Row>> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut rows = Vec::new();
 
     let settings = GlobalSettings {
@@ -327,7 +327,7 @@ pub fn rows(cfg: &Config, kek: &Kek, pepper: &Pepper) -> anyhow::Result<Vec<Row>
 mod tests {
     use std::sync::Arc;
 
-    use chrono::Utc;
+    use jiff::Timestamp;
     use pacod_gw_core::model::{Algorithm, CredentialScope, Metric, ModelKind, PluginMode};
     use pacod_gw_core::snapshot::{ConfigState, CredentialOwner};
 
@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(snap.settings.reporting_currency, "USD");
 
         // Keys are found by the hash of the presented secret, under the client's name.
-        let key = snap.key(&pepper.hash(KEY), Utc::now()).expect("the client key is known");
+        let key = snap.key(&pepper.hash(KEY), Timestamp::now()).expect("the client key is known");
         assert_eq!((key.id.as_str(), key.workspace_id.as_str()), ("portal", WS_ID));
         assert_eq!(key.max_concurrency(), Some(8));
         let metrics: Vec<Metric> = key.class_limits.iter().map(|l| l.spec.metric).collect();
@@ -390,13 +390,13 @@ mod tests {
         assert_eq!(key.class_limits[0].spec.amount, 600.0);
         let ws = snap.workspace_of(key).expect("the workspace is enabled");
         assert_eq!(key.usage_policy(ws), UsagePolicy::Estimate, "even under a tokens-per-minute limit");
-        assert!(snap.key(&pepper.hash("pgw_portal_wrong"), Utc::now()).is_none());
+        assert!(snap.key(&pepper.hash("pgw_portal_wrong"), Timestamp::now()).is_none());
 
         // Every model is granted, and the provider's credential is the operator's own.
         let sonnet = snap.model_by_name("anthropic/claude-sonnet-5-5").unwrap();
         assert!(snap.grant_terms(ws, &sonnet.id).is_some());
         assert_eq!(sonnet.doc.upstream_id, "claude-sonnet-5-5");
-        let price = snap.price_at(&sonnet.id, Utc::now()).expect("a price in effect");
+        let price = snap.price_at(&sonnet.id, Timestamp::now()).expect("a price in effect");
         assert_eq!((price.rates.input, price.rates.output, price.currency.as_str()), (Some(3.0), Some(15.0), "USD"));
         let anthropic = snap.provider_by_name("anthropic").unwrap();
         let (secret, owner) = anthropic.credential(WS_ID, ORG_ID).unwrap();
@@ -451,7 +451,7 @@ mod tests {
         assert_eq!(model.doc.context_window, Some(900_000));
         assert_eq!(model.doc.capabilities.temperature, pacod_gw_core::model::ParamSupport::Rejected);
         assert_eq!(model.doc.modalities.input, ["text"]);
-        let price = snap.price_at(&model.id, Utc::now()).expect("the file's price");
+        let price = snap.price_at(&model.id, Timestamp::now()).expect("the file's price");
         assert_eq!((price.rates.input, price.variants["batch"].input), (Some(2.0), Some(1.0)));
         assert_eq!((price.tiers[0].above_input_tokens, price.windows[0].variant.as_str()), (200_000, "batch"));
     }
@@ -460,7 +460,7 @@ mod tests {
     fn a_restricted_client_gets_only_what_it_lists() {
         let (state, pepper) = holder(&example());
         let snap = state.snapshot();
-        let ci = snap.key(&pepper.hash(OTHER), Utc::now()).unwrap();
+        let ci = snap.key(&pepper.hash(OTHER), Timestamp::now()).unwrap();
         assert_eq!(ci.doc.allowed_models, ["local/llama3"]);
         assert_eq!(ci.doc.allowed_templates, [NO_POOL], "no pool is allowed");
         assert!(ci.class_limits.is_empty());
@@ -470,7 +470,7 @@ mod tests {
         pairs.push(("PGW_CLIENT_CI_MODELS", "@fast"));
         let (state, pepper) = holder(&pairs);
         let snap = state.snapshot();
-        let ci = snap.key(&pepper.hash(OTHER), Utc::now()).unwrap();
+        let ci = snap.key(&pepper.hash(OTHER), Timestamp::now()).unwrap();
         assert_eq!(ci.doc.allowed_templates, ["fast"]);
         assert_eq!(ci.doc.allowed_models.len(), 4, "a listed pool allows its models: {:?}", ci.doc.allowed_models);
     }
@@ -489,7 +489,7 @@ mod tests {
         ]);
         let (state, pepper) = holder(&pairs);
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         assert_eq!(ws.plugins.len(), 1, "the intent plugin; the response cache is off by default");
         let b = ws.plugins.iter().find(|b| b.plugin == "intent").unwrap();
         assert_eq!(b.mode, PluginMode::Enforce);
@@ -502,7 +502,7 @@ mod tests {
         // Without the plugin nothing of it is there, and bodies asked for can be logged.
         let (state, pepper) = holder(&example());
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         assert!(ws.plugins.iter().all(|b| b.plugin != "intent") && ws.settings.audit_rule.is_none());
         assert!(!ws.enforces_plugins(), "the response cache checks nothing");
     }
@@ -511,14 +511,14 @@ mod tests {
     fn the_response_cache_is_off_unless_switched_on() {
         let (state, pepper) = holder(&example());
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         assert!(ws.answering().is_none(), "off by default");
 
         let mut pairs = example();
         pairs.push(("PGW_CACHE_MODE", "enforce"));
         let (state, pepper) = holder(&pairs);
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         let b = ws.answering().expect("the response cache is bound");
         assert_eq!(
             (b.plugin.as_str(), b.mode, b.id.as_str()),
@@ -536,7 +536,7 @@ mod tests {
         ]);
         let (state, pepper) = holder(&pairs);
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         let b = ws.answering().unwrap();
         assert_eq!(
             (b.mode, b.settings["calls"].as_str(), b.settings["scope"].as_str(), b.settings["ttl_seconds"].as_u64()),
@@ -547,7 +547,7 @@ mod tests {
         pairs.push(("PGW_CACHE_MODE", "off"));
         let (state, pepper) = holder(&pairs);
         let snap = state.snapshot();
-        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Utc::now()).unwrap()).unwrap();
+        let ws = snap.workspace_of(snap.key(&pepper.hash(KEY), Timestamp::now()).unwrap()).unwrap();
         assert!(ws.answering().is_none());
     }
 

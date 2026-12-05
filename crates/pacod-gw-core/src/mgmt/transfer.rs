@@ -12,7 +12,7 @@
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,7 +126,7 @@ pub struct ExportedObject {
 pub struct ConfigExport {
     /// The format of this document.
     pub format: String,
-    pub exported_at: DateTime<Utc>,
+    pub exported_at: Timestamp,
     /// The configuration version the export was taken at.
     pub config_version: i64,
     pub objects: Vec<ExportedObject>,
@@ -154,7 +154,7 @@ async fn export(State(st): State<AdminState>, p: Principal) -> ApiResult<Json<Co
     entry.action = "export_configuration".into();
     entry.detail = serde_json::json!({ "objects": objects.len(), "config_version": config_version });
     st.store.audit(&entry).await?;
-    Ok(Json(ConfigExport { format: FORMAT.into(), exported_at: Utc::now(), config_version, objects }))
+    Ok(Json(ConfigExport { format: FORMAT.into(), exported_at: Timestamp::now(), config_version, objects }))
 }
 
 #[derive(Debug, Default, Deserialize)]

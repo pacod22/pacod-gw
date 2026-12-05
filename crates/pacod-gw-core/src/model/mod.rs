@@ -19,7 +19,7 @@ pub mod template;
 pub mod tenancy;
 pub mod tools;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -88,8 +88,8 @@ pub struct Obj<T> {
     pub parent: Option<String>,
     pub name: Option<String>,
     pub version: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
     pub doc: T,
 }
 
@@ -99,8 +99,8 @@ pub struct Meta {
     pub id: String,
     /// Incremented on every update. Send it back on update to detect concurrent changes.
     pub version: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl<T> Obj<T> {

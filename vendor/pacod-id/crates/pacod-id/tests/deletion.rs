@@ -78,7 +78,10 @@ async fn mentions(id: &TestId, needle: &str) -> Vec<(String, String, i64)> {
     for c in columns {
         let (table, column): (String, String) = (c.get("table_name"), c.get("column_name"));
         let n: i64 =
-            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE {column}::text LIKE '%' || $1 || '%'"))
+            // `table` and `column` come from information_schema, not from input.
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM {table} WHERE {column}::text LIKE '%' || $1 || '%'"
+            )))
                 .bind(needle)
                 .fetch_one(id.store().pool())
                 .await

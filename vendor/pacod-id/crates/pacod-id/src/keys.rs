@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::clock::{Duration, Timestamp};
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use chrono::{DateTime, Duration, Utc};
 use pacod_id_jose::{Alg, JwkSet, SigningKey, Verifier};
 
 use crate::crypto::envelope::{self, Kek};
@@ -67,8 +67,8 @@ fn keys_from(rows: &[KeyRow], keks: &[Kek]) -> anyhow::Result<Keys> {
 }
 
 /// A new key pair of `alg`, as a row to store (the private key sealed under `kek`).
-async fn new_key(alg: Alg, kek: &Kek, state: &str, activates_at: DateTime<Utc>) -> anyhow::Result<KeyRow> {
-    let kid = format!("{}-{}-{}", alg.as_str().to_lowercase(), Utc::now().format("%Y%m%d"), base62(8));
+async fn new_key(alg: Alg, kek: &Kek, state: &str, activates_at: Timestamp) -> anyhow::Result<KeyRow> {
+    let kid = format!("{}-{}-{}", alg.as_str().to_lowercase(), Timestamp::now().ymd_compact(), base62(8));
     let der = match alg {
         // RSA generation takes a moment: off the async threads.
         Alg::RS256 => {
@@ -88,7 +88,7 @@ async fn new_key(alg: Alg, kek: &Kek, state: &str, activates_at: DateTime<Utc>) 
         state: state.to_owned(),
         public_jwk: serde_json::to_value(key.public_jwk())?,
         private_enc: envelope::seal(kek, &kid, &der),
-        created_at: Utc::now(),
+        created_at: Timestamp::now(),
         activates_at,
         retires_at: None,
     })
@@ -129,7 +129,7 @@ pub async fn ensure_active(store: &Store, kek: &Kek, alg: Alg) -> anyhow::Result
         return Ok(());
     }
     // Made before taking the lock: generating an RSA key takes a moment.
-    let row = new_key(alg, kek, "active", Utc::now()).await?;
+    let row = new_key(alg, kek, "active", Timestamp::now()).await?;
     let mut tx = store.begin().await?;
     Store::lock_keys(&mut tx).await?;
     if !Store::keys_in(&mut tx).await?.iter().any(|k| k.state == "active" && k.alg == alg.as_str()) {
@@ -149,7 +149,7 @@ pub struct Rotation {
 
 /// The scheduled rotation: publish the next key ahead of time, promote it when due, delete
 /// retired keys whose time is up. Run by the maintenance job's holder; `now` for tests.
-pub async fn rotate(store: &Store, kek: &Kek, now: DateTime<Utc>) -> anyhow::Result<Rotation> {
+pub async fn rotate(store: &Store, kek: &Kek, now: Timestamp) -> anyhow::Result<Rotation> {
     let mut done = Rotation::default();
     for alg in [Alg::RS256, Alg::ES256] {
         let keys = store.keys().await?;
@@ -188,7 +188,7 @@ pub async fn rotate(store: &Store, kek: &Kek, now: DateTime<Utc>) -> anyhow::Res
 /// is retired, or deleted when it is `revoke` (then tokens it signed stop verifying as soon as
 /// instances reload, within 30 seconds).
 pub async fn rotate_now(store: &Store, kek: &Kek, alg: Alg, revoke: Option<&str>) -> anyhow::Result<String> {
-    let row = new_key(alg, kek, "active", Utc::now()).await?;
+    let row = new_key(alg, kek, "active", Timestamp::now()).await?;
     let mut tx = store.begin().await?;
     Store::lock_keys(&mut tx).await?;
     let keys = Store::keys_in(&mut tx).await?;
@@ -200,7 +200,7 @@ pub async fn rotate_now(store: &Store, kek: &Kek, alg: Alg, revoke: Option<&str>
         if Some(k.kid.as_str()) == revoke {
             Store::key_delete(&mut tx, &k.kid).await?;
         } else if k.alg == alg.as_str() && k.state == "active" {
-            Store::key_set_state(&mut tx, &k.kid, "retired", Some(Utc::now() + RETIRED_FOR)).await?;
+            Store::key_set_state(&mut tx, &k.kid, "retired", Some(Timestamp::now() + RETIRED_FOR)).await?;
         }
     }
     Store::key_insert(&mut tx, &row).await?;

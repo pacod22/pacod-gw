@@ -80,7 +80,7 @@ async fn start() -> TestId {
 }
 
 async fn count(id: &TestId, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(id.store().pool()).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned())).fetch_one(id.store().pool()).await.unwrap()
 }
 
 async fn since(id: &TestId) -> (u16, Value) {

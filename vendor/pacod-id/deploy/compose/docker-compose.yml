@@ -1,9 +1,9 @@
 # pacod-id on the shared networks pacod-net and pacod-admin-net: the app file. It holds pacod-id
 # alone; the shared components it uses (pacod-postgres, pacod-db-init, pacod-mailpit) come from
-# docker-compose.standalone.yml in the development stack, or from the full stack (pacod-demo),
+# docker-compose.standalone.yml in the development stack, or from the full stack (pacod-stack),
 # which loads this file and provides them once. The naming convention is in
-# pacod-demo/docs/NETWORK.md, the logging convention (rotation, PID_LOG, PID_LOG_FORMAT,
-# SERVICE_NAME) in pacod-demo/docs/LOGGING.md.
+# pacod-stack/docs/NETWORK.md, the logging convention (rotation, PID_LOG, PID_LOG_FORMAT,
+# SERVICE_NAME) in pacod-stack/docs/LOGGING.md.
 #
 #   make compose-up      secrets in deploy/compose/.env (made once, random), build, start
 #   make compose-down    stop; the database volume stays (docker compose ... down -v drops it)
@@ -60,13 +60,13 @@ services:
       PID_SMTP_TLS: none
       PID_EMAIL_FROM_ADDRESS: ${PID_EMAIL_FROM_ADDRESS:-id@pacod-id.dev.test}
       PID_EMAIL_FROM_NAME: ${PID_EMAIL_FROM_NAME:-pacod-id (development)}
-      # Text for the terminal here; pacod-id's own default is json (pacod-demo/docs/LOGGING.md).
+      # Text for the terminal here; pacod-id's own default is json (pacod-stack/docs/LOGGING.md).
       PID_LOG_FORMAT: ${PID_LOG_FORMAT:-text}
       PID_LOG: ${PID_LOG:-info,sqlx=warn}
       SERVICE_NAME: pacod-id
       # Every interface, because this file publishes the internal listener on 26071 and a
       # published port never reaches pacod-admin-net. The full stack publishes nothing and binds
-      # it to pacod-id-internal, its name on pacod-admin-net alone (pacod-demo/overlays/id.yml).
+      # it to pacod-id-internal, its name on pacod-admin-net alone (pacod-stack/overlays/id.yml).
       PID_INTERNAL_LISTEN: 0.0.0.0:8071
     volumes:
       - ${PID_CONFIG_FILE:-./pacod-id.toml}:/etc/pacod-id/pacod-id.toml:ro

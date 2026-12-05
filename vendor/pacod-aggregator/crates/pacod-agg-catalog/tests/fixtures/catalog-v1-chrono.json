@@ -1,0 +1,29 @@
+{
+  "schema": "pacod.catalog/v1",
+  "generated_at": "2026-12-02T11:15:23.123456789Z",
+  "source": { "kind": "pacod_aggregator", "url": "http://pacod-aggregator:8150/v1/catalog", "version": "0.1.0" },
+  "vendors": [
+    { "id": "openai", "display_name": "OpenAI", "currency": "USD", "complete": true, "checked_at": "2026-12-02T11:15:23.120Z" }
+  ],
+  "models": [
+    {
+      "vendor": "openai",
+      "api_id": "gpt-x-mini",
+      "kind": "chat",
+      "status": "active",
+      "first_seen_at": "2026-09-01T03:12:00Z",
+      "last_seen_at": "2026-12-02T11:15:23.123450Z",
+      "price": {
+        "currency": "USD",
+        "rates": { "input": 0.25, "output": 2.0 },
+        "effective_from": "2026-09-01T00:00:00Z",
+        "changed_at": "2026-09-01T03:12:00.500Z",
+        "checked_at": "2026-12-02T11:15:23.123456Z",
+        "evidence": { "method": "rendered_page", "fetched_at": "2026-12-02T11:15:23.100Z" }
+      },
+      "provenance": {
+        "price": { "method": "rendered_page", "checked_at": "2026-12-02T11:15:23.120Z" }
+      }
+    }
+  ]
+}

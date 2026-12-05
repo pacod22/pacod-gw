@@ -7,7 +7,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::AuditRecord;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -106,8 +106,8 @@ async fn referenced(
 struct AuditMeta {
     audit_id: String,
     event_id: Uuid,
-    timestamp: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    timestamp: Timestamp,
+    expires_at: Timestamp,
     organisation_id: String,
     workspace_id: String,
     key_id: String,
@@ -130,8 +130,8 @@ const META_COLUMNS: &str = "audit_id, event_id, timestamp, expires_at, organisat
 
 #[derive(Serialize)]
 pub struct AuditPage {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     limit: u64,
     records: Vec<AuditMeta>,
     /// Pass as `cursor` to get the next page; `null` on the last page.

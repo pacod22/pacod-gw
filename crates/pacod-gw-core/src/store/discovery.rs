@@ -1,7 +1,7 @@
 //! Proposals of model discovery (concept section 6.4), outside the configuration: they do
 //! not change what the request path does until an admin accepts one.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::Row;
@@ -22,10 +22,10 @@ pub struct Proposal {
     pub details: serde_json::Value,
     /// `open`, `accepted`, `dismissed` or `resolved`.
     pub status: String,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
     pub decided_by: Option<String>,
-    pub decided_at: Option<DateTime<Utc>>,
+    pub decided_at: Option<Timestamp>,
     /// Who found it: `provider` (the provider's own model list), `broker` (pacod-broker),
     /// `catalog` (pacod-aggregator's catalogue), `file` (the models file) or `scraper` (a page
     /// an earlier release read).
@@ -44,10 +44,10 @@ fn from_row(r: &sqlx::postgres::PgRow) -> Result<Proposal, sqlx::Error> {
         model_id: r.try_get("model_id")?,
         details: r.try_get("details")?,
         status: r.try_get("status")?,
-        first_seen: r.try_get("first_seen")?,
-        last_seen: r.try_get("last_seen")?,
+        first_seen: r.try_get("first_seen").map(crate::db_time::from_pg)?,
+        last_seen: r.try_get("last_seen").map(crate::db_time::from_pg)?,
         decided_by: r.try_get("decided_by")?,
-        decided_at: r.try_get("decided_at")?,
+        decided_at: r.try_get("decided_at").map(crate::db_time::from_pg)?,
         source: r.try_get("source")?,
     })
 }
@@ -55,8 +55,8 @@ fn from_row(r: &sqlx::postgres::PgRow) -> Result<Proposal, sqlx::Error> {
 impl Store {
     /// The database's clock. A run compares it with the times the database writes, so that a
     /// difference between the gateway's clock and the database's resolves nothing by mistake.
-    pub async fn discovery_clock(&self) -> Result<DateTime<Utc>, StoreError> {
-        Ok(sqlx::query_scalar::<_, DateTime<Utc>>("SELECT now()").fetch_one(self.pool()).await?)
+    pub async fn discovery_clock(&self) -> Result<Timestamp, StoreError> {
+        Ok(crate::db_time::from_pg(sqlx::query_scalar("SELECT now()").fetch_one(self.pool()).await?))
     }
 
     /// Records that a run found a difference. An open one is seen again; a resolved or accepted
@@ -140,25 +140,25 @@ impl Store {
     }
 
     /// Resolves the broker's open proposals that its latest run no longer found.
-    pub async fn broker_proposals_resolve_unseen(&self, since: DateTime<Utc>) -> Result<u64, StoreError> {
+    pub async fn broker_proposals_resolve_unseen(&self, since: Timestamp) -> Result<u64, StoreError> {
         Ok(sqlx::query(
             "UPDATE discovery_proposals SET status = 'resolved'
              WHERE source = 'broker' AND status = 'open' AND last_seen < $1",
         )
-        .bind(since)
+        .bind(crate::db_time::to_pg(since))
         .execute(self.pool())
         .await?
         .rows_affected())
     }
 
     /// Marks open proposals of a provider as resolved when the latest run no longer found them.
-    pub async fn proposals_resolve_unseen(&self, provider_id: &str, since: DateTime<Utc>) -> Result<u64, StoreError> {
+    pub async fn proposals_resolve_unseen(&self, provider_id: &str, since: Timestamp) -> Result<u64, StoreError> {
         Ok(sqlx::query(
             "UPDATE discovery_proposals SET status = 'resolved'
              WHERE provider_id = $1 AND status = 'open' AND last_seen < $2 AND source = 'provider'",
         )
         .bind(provider_id)
-        .bind(since)
+        .bind(crate::db_time::to_pg(since))
         .execute(self.pool())
         .await?
         .rows_affected())
@@ -169,11 +169,12 @@ impl Store {
         status: Option<&str>,
         provider_id: Option<&str>,
     ) -> Result<Vec<Proposal>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM discovery_proposals
              WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR provider_id = $2)
              ORDER BY last_seen DESC, upstream_id LIMIT 1000"
-        ))
+        )))
         .bind(status)
         .bind(provider_id)
         .fetch_all(self.pool())
@@ -182,7 +183,8 @@ impl Store {
     }
 
     pub async fn proposal(&self, id: &str) -> Result<Option<Proposal>, StoreError> {
-        let row = sqlx::query(&format!("SELECT {COLUMNS} FROM discovery_proposals WHERE id = $1"))
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM discovery_proposals WHERE id = $1")))
             .bind(id)
             .fetch_optional(self.pool())
             .await?;

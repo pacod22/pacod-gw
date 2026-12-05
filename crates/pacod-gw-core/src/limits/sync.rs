@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sqlx::Row as _;
 use tokio::sync::watch;
 
@@ -25,7 +25,7 @@ const KEEP_AFTER_END_SECONDS: i64 = 120;
 /// How far each read of changed counters reaches back before the previous one started.
 /// `now()` is the start of the reading transaction, so a write that commits while it runs has
 /// an earlier time stamp than the next read asks for. Reading a row twice is harmless.
-const REFRESH_OVERLAP: chrono::TimeDelta = chrono::TimeDelta::seconds(2);
+const REFRESH_OVERLAP: jiff::SignedDuration = jiff::SignedDuration::from_secs(2);
 
 /// The stored totals of the given counters. Counters without a row are absent.
 pub async fn load_rows(store: &Store, keys: &[CellKey]) -> Result<HashMap<CellKey, u64>, sqlx::Error> {
@@ -144,23 +144,25 @@ impl LimitEngine {
     /// Reads every stored counter of a window that has not ended, so that this instance knows
     /// what the others have counted before it serves a call. Returns the database time to
     /// pass to [`refresh`](Self::refresh) as `since`.
-    pub async fn load_current(&self, store: &Store) -> Result<DateTime<Utc>, sqlx::Error> {
-        let db_now: DateTime<Utc> = sqlx::query("SELECT now()").fetch_one(store.pool()).await?.try_get(0)?;
+    pub async fn load_current(&self, store: &Store) -> Result<Timestamp, sqlx::Error> {
+        let db_now: Timestamp =
+            sqlx::query("SELECT now()").fetch_one(store.pool()).await?.try_get(0).map(crate::db_time::from_pg)?;
         let rows = sqlx::query(
             "SELECT limit_id, subject, window_start, used, window_end FROM limit_counters WHERE window_end > $1",
         )
-        .bind(db_now.timestamp() - KEEP_AFTER_END_SECONDS)
+        .bind(db_now.as_second() - KEEP_AFTER_END_SECONDS)
         .fetch_all(store.pool())
         .await?;
-        self.apply(&rows, db_now.timestamp())?;
+        self.apply(&rows, db_now.as_second())?;
         Ok(db_now)
     }
 
     /// Reads the stored totals of counters this instance has just started using, and of
     /// counters any instance changed since `since`, including counters this instance has not
     /// used yet. Returns the database time to pass as `since` next time.
-    pub async fn refresh(&self, store: &Store, since: Option<DateTime<Utc>>) -> Result<DateTime<Utc>, sqlx::Error> {
-        let db_now: DateTime<Utc> = sqlx::query("SELECT now()").fetch_one(store.pool()).await?.try_get(0)?;
+    pub async fn refresh(&self, store: &Store, since: Option<Timestamp>) -> Result<Timestamp, sqlx::Error> {
+        let db_now: Timestamp =
+            sqlx::query("SELECT now()").fetch_one(store.pool()).await?.try_get(0).map(crate::db_time::from_pg)?;
 
         let wanted: Vec<CellKey> = std::mem::take(&mut *self.to_load.lock());
         if !wanted.is_empty() {
@@ -189,10 +191,10 @@ impl LimitEngine {
             let rows = sqlx::query(
                 "SELECT limit_id, subject, window_start, used, window_end FROM limit_counters WHERE updated_at >= $1",
             )
-            .bind(since)
+            .bind(crate::db_time::to_pg(since))
             .fetch_all(store.pool())
             .await?;
-            self.apply(&rows, db_now.timestamp())?;
+            self.apply(&rows, db_now.as_second())?;
         }
         Ok(db_now)
     }
@@ -239,8 +241,8 @@ impl LimitEngine {
     }
 
     /// Drops counters of windows that have ended and have nothing left to write.
-    pub fn prune(&self, now: DateTime<Utc>) -> usize {
-        let cutoff = now.timestamp() - KEEP_AFTER_END_SECONDS;
+    pub fn prune(&self, now: Timestamp) -> usize {
+        let cutoff = now.as_second() - KEEP_AFTER_END_SECONDS;
         let mut cells = self.cells.write();
         let before = cells.len();
         cells.retain(|_, c| c.window_end > cutoff || c.unwritten() > 0);
@@ -261,7 +263,7 @@ impl LimitEngine {
 
     /// Runs the synchronisation until `shutdown` fires, then writes what is left. `since` is
     /// the time [`load_current`](Self::load_current) returned, if it ran.
-    pub async fn run(self: Arc<Self>, store: Store, since: Option<DateTime<Utc>>, mut shutdown: watch::Receiver<bool>) {
+    pub async fn run(self: Arc<Self>, store: Store, since: Option<Timestamp>, mut shutdown: watch::Receiver<bool>) {
         let mut tick = tokio::time::interval(SYNC_INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut since = since.map(|t| t - REFRESH_OVERLAP);
@@ -281,7 +283,7 @@ impl LimitEngine {
             self.rounds.send_modify(|n| *n += 1);
             rounds += 1;
             if rounds.is_multiple_of(60) {
-                self.prune(Utc::now());
+                self.prune(Timestamp::now());
                 // Stored counters of long-past windows are of no use to anyone.
                 let _ = sqlx::query(
                     "DELETE FROM limit_counters WHERE window_start > 0 AND window_start < extract(epoch from now() - interval '62 days')",
@@ -324,7 +326,7 @@ impl LimitEngine {
             self.fold_local();
             rounds += 1;
             if rounds.is_multiple_of(60) {
-                self.prune(Utc::now());
+                self.prune(Timestamp::now());
             }
         }
     }

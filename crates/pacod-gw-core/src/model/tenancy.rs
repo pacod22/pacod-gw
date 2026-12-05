@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -173,7 +173,7 @@ pub struct ApiKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prev_hmac: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prev_valid_until: Option<DateTime<Utc>>,
+    pub prev_valid_until: Option<Timestamp>,
     /// The last four characters of the secret, to recognise a key in listings.
     #[serde(default)]
     pub hint: String,
@@ -202,7 +202,7 @@ pub struct ApiKey {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_concurrency: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     #[serde(default)]
     pub status: KeyStatus,
     /// The workspace's tool bundles whose tools this key may call on `/mcp`, by name. Empty:
@@ -227,7 +227,7 @@ impl Doc for ApiKey {
 
 impl ApiKey {
     /// Whether the key may be used at `now`.
-    pub fn usable(&self, now: DateTime<Utc>) -> bool {
+    pub fn usable(&self, now: Timestamp) -> bool {
         self.status == KeyStatus::Active && self.expires_at.is_none_or(|t| now < t)
     }
 }

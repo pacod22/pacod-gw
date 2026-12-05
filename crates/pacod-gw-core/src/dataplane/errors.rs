@@ -214,7 +214,7 @@ impl GwError {
         };
         let mut details = json!({ "limit": r.limit_name });
         if let Some(t) = r.resets_at {
-            details["resets_at"] = json!(t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            details["resets_at"] = json!(pacod_gw_logging::time_text::seconds(t));
         }
         match r.retry_after_seconds {
             Some(s) => {

@@ -43,7 +43,10 @@ async fn sweep(conn: &mut sqlx::PgConnection) {
     for name in names {
         let made = name.strip_prefix("gw_t_").and_then(|h| u64::from_str_radix(h.get(..12)?, 16).ok());
         if made.is_some_and(|ms| now.saturating_sub(ms) > 30 * 60 * 1000) {
-            let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).execute(&mut *conn).await;
+            // AssertSqlSafe: the name is one of the tests' own databases (gw_t_<hex>), read from pg_database.
+            let _ = sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")))
+                .execute(&mut *conn)
+                .await;
         }
     }
 }
@@ -59,7 +62,11 @@ pub async fn fresh_database() -> String {
         )
     });
     sweep(&mut conn).await;
-    sqlx::query(&format!("CREATE DATABASE {name}")).execute(&mut conn).await.expect("create database");
+    // AssertSqlSafe: the name is made here from a UUID.
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&mut conn)
+        .await
+        .expect("create database");
     let (base, _) = admin.rsplit_once('/').expect("database URL has a path");
     format!("{base}/{name}")
 }

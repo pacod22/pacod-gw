@@ -1,6 +1,6 @@
 //! Signing keys.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 
 use super::{Store, StoreError, Tx};
@@ -13,9 +13,9 @@ pub struct KeyRow {
     pub state: String,
     pub public_jwk: serde_json::Value,
     pub private_enc: Sealed,
-    pub created_at: DateTime<Utc>,
-    pub activates_at: DateTime<Utc>,
-    pub retires_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub activates_at: Timestamp,
+    pub retires_at: Option<Timestamp>,
 }
 
 fn row_of(r: &sqlx::postgres::PgRow) -> Result<KeyRow, StoreError> {
@@ -70,7 +70,7 @@ impl Store {
         tx: &mut Tx,
         kid: &str,
         state: &str,
-        retires_at: Option<DateTime<Utc>>,
+        retires_at: Option<Timestamp>,
     ) -> Result<(), StoreError> {
         sqlx::query("UPDATE signing_keys SET state = $2, retires_at = $3 WHERE kid = $1")
             .bind(kid)

@@ -73,7 +73,7 @@ fn summary_of(r: &Report, source: &str, p: &Principal, bytes: &[u8], digest: Str
         schema_minor: r.minor as i32,
         report_id: r.id.clone(),
         created_at: r.created_at,
-        imported_at: chrono::Utc::now(),
+        imported_at: jiff::Timestamp::now(),
         source: source.to_owned(),
         published_by: p.id.clone(),
         published_by_name: p.display.clone(),

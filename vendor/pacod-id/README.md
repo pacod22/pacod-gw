@@ -40,7 +40,7 @@ make measure         # token endpoint and feed latency against the running stack
 make chart-check     # the Helm chart: lint, schemas, and its configuration through pacod-id
 ```
 
-Rust 1.90 or newer, Node 22.17 or newer, Python 3.13 with uv.
+Rust 1.94 or newer, Node 22.17 or newer, Python 3.13 with uv.
 
 ## Licence
 

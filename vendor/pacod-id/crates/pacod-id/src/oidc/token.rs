@@ -3,11 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::clock::{Duration, Timestamp};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
-use chrono::{Duration, Utc};
 use serde_json::json;
 
 use super::{
@@ -108,7 +108,7 @@ async fn code_grant(st: &Shared, client: &Client, form: &BTreeMap<String, String
         }
         return Err(OAuthError::invalid_grant("the code was used already"));
     }
-    if c.expires_at < Utc::now() {
+    if c.expires_at < Timestamp::now() {
         return Err(OAuthError::invalid_grant("unknown or expired code"));
     }
     if c.redirect_uri != redirect_uri {
@@ -163,7 +163,7 @@ async fn refresh_grant(st: &Shared, client: &Client, form: &BTreeMap<String, Str
         _ if grant.client_id == client.id => None,
         _ => return Err(invalid()),
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     if grant.revoked_at.is_some() || grant.expires_at <= now || grant.idle_expires_at.is_some_and(|t| t <= now) {
         return Err(invalid());
     }
@@ -260,15 +260,15 @@ async fn reuse_detected(st: &Shared, client: &Client, account: &str) -> Result<(
 
 /// A product's service: a short token for pacod-id's internal API.
 async fn client_credentials(st: &Shared, client: &Client) -> Result<Response, OAuthError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let realm = realm_of(st, client);
     let claims = json!({
         "iss": realm.issuer,
         "sub": client.id,
         "aud": "pacod-id",
         "client_id": client.id,
-        "iat": now.timestamp(),
-        "exp": (now + lifetime(client)).timestamp(),
+        "iat": now.unix(),
+        "exp": (now + lifetime(client)).unix(),
         "jti": tokens::opaque(),
         "pid_kind": "service",
     });

@@ -1,7 +1,8 @@
 //! The price job's configuration: the daily sync of model data and the age at which a price
 //! counts as stale (concept section 13.3).
 
-use chrono::{DateTime, Utc};
+use jiff::tz::{AmbiguousOffset, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -177,27 +178,27 @@ impl Doc for PriceJob {
 pub const PRICE_JOB_ID: &str = "price_job";
 
 impl PriceJob {
-    /// The schedule as the `cron` crate reads it.
-    pub fn parsed_schedule(&self) -> Result<cron::Schedule, String> {
+    /// The schedule as the `jiff-cron` crate reads it.
+    pub fn parsed_schedule(&self) -> Result<jiff_cron::Schedule, String> {
         parse_cron(&self.schedule)
     }
 
     /// Whether a scheduled run is due at `now`, given when the job last started.
-    pub fn due(&self, last_started: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    pub fn due(&self, last_started: Option<Timestamp>, now: Timestamp) -> bool {
         self.enabled && due_by(&self.schedule, &self.time_zone, last_started, now)
     }
 }
 
-/// The days of the week as the `cron` crate names them, Sunday first.
+/// The days of the week as the `jiff-cron` crate names them, Sunday first.
 const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /// A five-field cron expression (minute, hour, day of month, month, day of week) as standard
-/// cron reads it, turned into what the `cron` crate reads. That crate wants a seconds field
+/// cron reads it, turned into what the `jiff-cron` crate reads. That crate wants a seconds field
 /// first, numbers the days of the week from 1 (Sunday) to 7, and runs only on days that match
 /// both day fields. Standard cron numbers them from 0 (Sunday) to 7 (Sunday again) and runs on
 /// days that match either field. The day of the week is therefore passed on as names, and an
 /// expression that restricts both day fields is refused rather than read differently.
-pub fn parse_cron(expr: &str) -> Result<cron::Schedule, String> {
+pub fn parse_cron(expr: &str) -> Result<jiff_cron::Schedule, String> {
     use std::str::FromStr;
     let fields: Vec<&str> = expr.split_whitespace().collect();
     let [minute, hour, day_of_month, month, day_of_week] = fields[..] else {
@@ -212,7 +213,7 @@ pub fn parse_cron(expr: &str) -> Result<cron::Schedule, String> {
         }
         Some(days) => WEEKDAYS.iter().zip(days).filter(|(_, on)| *on).map(|(d, _)| *d).collect::<Vec<_>>().join(","),
     };
-    cron::Schedule::from_str(&format!("0 {minute} {hour} {day_of_month} {month} {day_of_week}"))
+    jiff_cron::Schedule::from_str(&format!("0 {minute} {hour} {day_of_month} {month} {day_of_week}"))
         .map_err(|e| format!("schedule is not a cron expression: {e}"))
 }
 
@@ -257,21 +258,64 @@ fn weekdays(field: &str) -> Result<Option<[bool; 7]>, String> {
 
 /// Whether a run on `schedule`, read in `time_zone`, is due at `now`, given when the job last
 /// started. A job that never ran is due; a schedule or time zone that cannot be read never is.
-pub fn due_by(schedule: &str, time_zone: &str, last_started: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+pub fn due_by(schedule: &str, time_zone: &str, last_started: Option<Timestamp>, now: Timestamp) -> bool {
     let Some(last) = last_started else { return true };
     next_after(schedule, time_zone, last).is_some_and(|next| next <= now)
 }
 
 /// The first start of `schedule`, read in `time_zone`, after `from`.
-pub fn next_after(schedule: &str, time_zone: &str, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    let tz = time_zone.parse::<chrono_tz::Tz>().ok()?;
-    parse_cron(schedule).ok()?.after(&from.with_timezone(&tz)).next().map(|t| t.with_timezone(&Utc))
+pub fn next_after(schedule: &str, time_zone: &str, from: Timestamp) -> Option<Timestamp> {
+    let tz = crate::tz::get(time_zone)?;
+    next_start(&parse_cron(schedule).ok()?, &tz, from)
+}
+
+/// The first wall-clock time of `schedule` in `tz` that comes after the wall-clock time one
+/// second past `from`, as an instant. This is the search the `cron` crate (0.17) made, which the
+/// gateway used before: a time the clock skips (spring forward) is passed over, and a time it
+/// repeats (fall back) is the earlier of its two instants. jiff-cron's own search resolves both
+/// differently, so only its parser is used.
+fn next_start(schedule: &jiff_cron::Schedule, tz: &TimeZone, from: Timestamp) -> Option<Timestamp> {
+    use jiff_cron::TimeUnitSpec;
+    let ordinal = |n: i16| u32::try_from(n).ok();
+    let after = from.checked_add(SignedDuration::from_secs(1)).ok()?.to_zoned(tz.clone()).datetime();
+    let after = after.with().subsec_nanosecond(0).build().ok()?;
+    let mut date = after.date();
+    // The cron crate's years end in 2100.
+    while date.year() <= 2100 {
+        let day_matches = schedule.years().includes(ordinal(date.year())?)
+            && schedule.months().includes(ordinal(date.month().into())?)
+            && schedule.days_of_month().includes(ordinal(date.day().into())?)
+            && schedule.days_of_week().includes(ordinal(date.weekday().to_sunday_one_offset().into())?);
+        if day_matches {
+            for hour in schedule.hours().iter() {
+                for minute in schedule.minutes().iter() {
+                    for second in schedule.seconds().iter() {
+                        let civil = date.at(hour as i8, minute as i8, second as i8, 0);
+                        if civil < after {
+                            continue;
+                        }
+                        match tz.to_ambiguous_timestamp(civil).offset() {
+                            AmbiguousOffset::Gap { .. } => continue,
+                            AmbiguousOffset::Unambiguous { offset } | AmbiguousOffset::Fold { before: offset, .. } => {
+                                return offset.to_timestamp(civil).ok();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        date = date.tomorrow().ok()?;
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{Datelike, TimeZone, Utc};
+
+    fn utc(s: &str) -> Timestamp {
+        s.parse().unwrap()
+    }
 
     #[test]
     fn the_schedule_is_read_in_its_time_zone() {
@@ -282,9 +326,9 @@ mod tests {
             ..Default::default()
         };
         // 03:00 in Vienna on 6 October 2026 is 01:00 UTC (summer time).
-        let last = Utc.with_ymd_and_hms(2026, 10, 5, 1, 0, 0).unwrap();
-        assert!(!job.due(Some(last), Utc.with_ymd_and_hms(2026, 10, 6, 0, 59, 0).unwrap()));
-        assert!(job.due(Some(last), Utc.with_ymd_and_hms(2026, 10, 6, 1, 0, 0).unwrap()));
+        let last = utc("2026-10-05T01:00:00Z");
+        assert!(!job.due(Some(last), utc("2026-10-06T00:59:00Z")));
+        assert!(job.due(Some(last), utc("2026-10-06T01:00:00Z")));
         assert!(job.due(None, last), "a job that never ran is due");
         assert!(!PriceJob { enabled: false, ..job.clone() }.due(None, last));
 
@@ -296,10 +340,10 @@ mod tests {
 
     /// The days on which `schedule` runs at 03:00 UTC in the week from Sunday 8 November 2026.
     fn days_of(schedule: &str) -> Vec<String> {
-        let mut from = Utc.with_ymd_and_hms(2026, 11, 7, 12, 0, 0).unwrap();
+        let mut from = utc("2026-11-07T12:00:00Z");
         let mut days = Vec::new();
-        while let Some(next) = next_after(schedule, "UTC", from).filter(|t| t.day() <= 14) {
-            days.push(next.format("%a").to_string());
+        while let Some(next) = next_after(schedule, "UTC", from).filter(|t| t.to_zoned(TimeZone::UTC).day() <= 14) {
+            days.push(next.strftime("%a").to_string());
             from = next;
         }
         days
@@ -318,11 +362,8 @@ mod tests {
         assert_eq!(days_of("0 3 * * 1/2"), ["Sun", "Mon", "Wed", "Fri"]);
         assert_eq!(days_of("0 3 * * *").len(), 7);
         // A week from Monday 9 November: the weekly default runs on that Monday.
-        let saturday = Utc.with_ymd_and_hms(2026, 11, 7, 12, 0, 0).unwrap();
-        assert_eq!(
-            next_after("41 4 * * 1", "UTC", saturday),
-            Some(Utc.with_ymd_and_hms(2026, 11, 9, 4, 41, 0).unwrap())
-        );
+        let saturday = utc("2026-11-07T12:00:00Z");
+        assert_eq!(next_after("41 4 * * 1", "UTC", saturday), Some(utc("2026-11-09T04:41:00Z")));
     }
 
     #[test]
@@ -334,5 +375,40 @@ mod tests {
         for bad in ["0 3 * * 8", "0 3 * * fri-mon", "0 3 * * 1/0", "0 3 * * someday", "0 3 * * 1,,2"] {
             assert!(parse_cron(bad).is_err(), "{bad}");
         }
+    }
+
+    /// The next start after `from` as RFC 3339 in UTC, to seconds.
+    fn next_utc(schedule: &str, time_zone: &str, from: &str) -> Option<String> {
+        next_after(schedule, time_zone, from.parse().unwrap()).map(|t| t.to_string())
+    }
+
+    /// Daylight saving time in Europe/Berlin: on 2026-03-29 the clock goes from 02:00 to 03:00,
+    /// on 2026-10-25 from 03:00 back to 02:00. A start in the skipped hour does not happen that
+    /// day; a start in the repeated hour happens once, at the earlier of the two.
+    #[test]
+    fn daylight_saving_time_and_month_ends() {
+        let berlin = "Europe/Berlin";
+        // Spring forward: 02:30 does not exist on the 29th, the next start is on the 30th.
+        assert_eq!(next_utc("30 2 * * *", berlin, "2026-03-28T02:00:00Z").as_deref(), Some("2026-03-30T00:30:00Z"));
+        assert_eq!(next_utc("0 3 * * *", berlin, "2026-03-28T03:00:00Z").as_deref(), Some("2026-03-29T01:00:00Z"));
+        assert_eq!(next_utc("0 2 * * *", berlin, "2026-03-28T03:00:00Z").as_deref(), Some("2026-03-30T00:00:00Z"));
+        // Fall back: 02:30 happens twice on the 25th; the earlier one (summer time) is taken.
+        assert_eq!(next_utc("30 2 * * *", berlin, "2026-10-24T01:00:00Z").as_deref(), Some("2026-10-25T00:30:00Z"));
+        // After it, the next start is the next day's, not the repeated 02:30.
+        assert_eq!(next_utc("30 2 * * *", berlin, "2026-10-25T00:30:00Z").as_deref(), Some("2026-10-26T01:30:00Z"));
+        // Read from 02:15 in winter time (inside the repeated hour), the next 02:30 is the
+        // earlier one, which lies before `from`: such a job is due at once.
+        assert_eq!(next_utc("30 2 * * *", berlin, "2026-10-25T01:15:00Z").as_deref(), Some("2026-10-25T00:30:00Z"));
+        // Hourly across both changes.
+        assert_eq!(next_utc("0 * * * *", berlin, "2026-03-29T00:30:00Z").as_deref(), Some("2026-03-29T01:00:00Z"));
+        assert_eq!(next_utc("0 * * * *", berlin, "2026-10-25T00:00:00Z").as_deref(), Some("2026-10-25T02:00:00Z"));
+        // Month ends: the 31st skips the months without one, the 1st follows the 28th of February.
+        assert_eq!(next_utc("0 3 31 * *", berlin, "2026-04-01T00:00:00Z").as_deref(), Some("2026-05-31T01:00:00Z"));
+        assert_eq!(next_utc("0 0 1 * *", berlin, "2026-02-28T12:00:00Z").as_deref(), Some("2026-02-28T23:00:00Z"));
+        assert_eq!(next_utc("0 0 1 * *", berlin, "2026-03-31T21:00:00Z").as_deref(), Some("2026-03-31T22:00:00Z"));
+        assert_eq!(next_utc("0 3 29 2 *", "UTC", "2026-03-01T00:00:00Z").as_deref(), Some("2028-02-29T03:00:00Z"));
+        // An unknown time zone or schedule has no next start.
+        assert_eq!(next_utc("0 3 * * *", "Mars/Phobos", "2026-03-01T00:00:00Z"), None);
+        assert_eq!(next_utc("daily", berlin, "2026-03-01T00:00:00Z"), None);
     }
 }

@@ -374,7 +374,7 @@ async fn export_requests(State(st): State<AdminState>, p: Principal, RawQuery(q)
             let mut query = url::form_urlencoded::Serializer::new(String::new());
             query.append_pair(column, &value);
             query.append_pair("from", "2000-01-01T00:00:00Z");
-            query.append_pair("to", &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            query.append_pair("to", &pacod_gw_logging::time_text::seconds(jiff::Timestamp::now()));
             query.append_pair("limit", "1000");
             if let Some(c) = &cursor {
                 query.append_pair("cursor", c);

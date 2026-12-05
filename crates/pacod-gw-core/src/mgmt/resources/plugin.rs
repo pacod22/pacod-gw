@@ -427,7 +427,7 @@ pub struct BindingTemplate {
 
 /// The models of a scope that can classify, cheapest first: classification runs on every call.
 fn classifiers<'a>(snap: &'a Snapshot, scope: &crate::plugins::Scope<'_>) -> Vec<&'a ModelRt> {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let cost = |m: &ModelRt| {
         if m.doc.free {
             return 0.0;

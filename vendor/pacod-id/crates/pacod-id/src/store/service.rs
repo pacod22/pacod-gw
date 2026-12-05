@@ -1,6 +1,6 @@
 //! Service accounts and their tokens.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 
 use super::{Store, StoreError};
@@ -12,7 +12,7 @@ pub struct ServiceToken {
     pub service_account_id: String,
     pub service_account_name: String,
     pub organisation_id: Option<String>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 impl Store {
@@ -74,7 +74,7 @@ impl Store {
         hmac: &[u8],
         legacy_product: Option<&str>,
         hint: &str,
-        expires_at: Option<DateTime<Utc>>,
+        expires_at: Option<Timestamp>,
     ) -> Result<(), StoreError> {
         let (token_hmac, legacy_hmac) = if legacy_product.is_some() { (None, Some(hmac)) } else { (Some(hmac), None) };
         sqlx::query(
@@ -102,7 +102,7 @@ pub struct ServiceAccount {
     pub organisation_id: Option<String>,
     pub status: String,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// A service token as listed: never its secret.
@@ -113,10 +113,10 @@ pub struct ServiceTokenRow {
     pub hint: String,
     /// Imported from a product (`gw` for pgwa_ tokens).
     pub legacy_product: Option<String>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
+    pub last_used_at: Option<Timestamp>,
     pub status: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 fn service_account_of(r: &sqlx::postgres::PgRow) -> Result<ServiceAccount, StoreError> {

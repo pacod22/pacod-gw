@@ -27,7 +27,7 @@ tracing = "0.1"
 # The server, started in process by the tests (its tests' harness is reused).
 pacod-id = { path = "../pacod-id" }
 pacod-id-authz = { path = "../pacod-id-authz" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "migrate", "macros"] }
 tokio = { version = "1", features = ["full"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }

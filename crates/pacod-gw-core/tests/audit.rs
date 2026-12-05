@@ -89,7 +89,7 @@ async fn a_relayed_call_is_recorded_in_full_and_without_credentials() {
             ("planner", "staff-1", "plan", "medium")
         );
     }
-    assert_eq!(record.expires_at, record.timestamp + chrono::Duration::days(30));
+    assert_eq!(record.expires_at, record.timestamp + jiff::SignedDuration::from_hours(24 * 30));
 
     // The four parts. In proxy mode without a template each body exists once.
     let c = &record.client_request;

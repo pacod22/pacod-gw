@@ -40,7 +40,7 @@ const OK: Call = Call {
 
 fn event(number: u128, call: Call) -> UsageEvent {
     let mut event = UsageEvent::new(id(number), "i-1");
-    event.timestamp = at("2026-03-12T10:00:00Z") + chrono::Duration::seconds(number as i64);
+    event.timestamp = at("2026-03-12T10:00:00Z") + jiff::SignedDuration::from_secs(number as i64);
     event.organisation_id = "org-a".into();
     event.workspace_id = "ws-1".into();
     event.mode = "managed".into();

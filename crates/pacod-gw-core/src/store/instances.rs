@@ -1,7 +1,7 @@
 //! The instance registry: the core processes that run, the configuration version each has
 //! applied, and the live figures each publishes for the central console.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sqlx::Row as _;
 use sqlx::postgres::PgRow;
 
@@ -14,7 +14,7 @@ pub struct Heartbeat<'a> {
     pub hostname: &'a str,
     pub software_version: &'a str,
     pub applied_version: i64,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub boot_id: &'a str,
     pub home_id: Option<&'a str>,
     /// An instance counts as running while its last heartbeat is younger than this.
@@ -26,7 +26,7 @@ pub struct Heartbeat<'a> {
 pub struct InstanceRecord {
     pub row: InstanceRow,
     pub live: Option<serde_json::Value>,
-    pub live_at: Option<DateTime<Utc>>,
+    pub live_at: Option<Timestamp>,
 }
 
 const ROW_COLUMNS: &str =
@@ -39,9 +39,9 @@ fn instance_row(r: &PgRow) -> Result<InstanceRow, sqlx::Error> {
         hostname: r.try_get("hostname")?,
         software_version: r.try_get("software_version")?,
         applied_version: r.try_get("applied_version")?,
-        started_at: r.try_get("started_at")?,
-        heartbeat_at: r.try_get("heartbeat_at")?,
-        conflict_at: r.try_get("conflict_at")?,
+        started_at: r.try_get("started_at").map(crate::db_time::from_pg)?,
+        heartbeat_at: r.try_get("heartbeat_at").map(crate::db_time::from_pg)?,
+        conflict_at: r.try_get("conflict_at").map(crate::db_time::from_pg)?,
     })
 }
 
@@ -79,7 +79,7 @@ impl Store {
         .bind(h.hostname)
         .bind(h.software_version)
         .bind(h.applied_version)
-        .bind(h.started_at)
+        .bind(crate::db_time::to_pg(h.started_at))
         .bind(h.boot_id)
         .bind(h.home_id)
         .bind(h.alive_seconds as f64)
@@ -113,19 +113,20 @@ impl Store {
     }
 
     /// The host and last heartbeat of whoever holds an instance id.
-    pub async fn instance_holder(&self, id: &str) -> Result<Option<(String, DateTime<Utc>)>, StoreError> {
+    pub async fn instance_holder(&self, id: &str) -> Result<Option<(String, Timestamp)>, StoreError> {
         let row = sqlx::query("SELECT hostname, heartbeat_at FROM instances WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(row.map(|r| r.try_get(0).and_then(|h| Ok((h, r.try_get(1)?)))).transpose()?)
+        Ok(row.map(|r| r.try_get(0).and_then(|h| Ok((h, r.try_get(1).map(crate::db_time::from_pg)?)))).transpose()?)
     }
 
     /// Instances seen within the last `alive_seconds`.
     pub async fn instances(&self, alive_seconds: i64) -> Result<Vec<InstanceRow>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ROW_COLUMNS} FROM instances WHERE heartbeat_at > now() - make_interval(secs => $1) ORDER BY id"
-        ))
+        )))
         .bind(alive_seconds as f64)
         .fetch_all(&self.pool)
         .await?;
@@ -134,17 +135,22 @@ impl Store {
 
     /// Instances seen within the last `alive_seconds`, with their live figures.
     pub async fn instance_records(&self, alive_seconds: i64) -> Result<Vec<InstanceRecord>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ROW_COLUMNS}, live, live_at FROM instances
              WHERE heartbeat_at > now() - make_interval(secs => $1) ORDER BY id"
-        ))
+        )))
         .bind(alive_seconds as f64)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .iter()
             .map(|r| {
-                Ok(InstanceRecord { row: instance_row(r)?, live: r.try_get("live")?, live_at: r.try_get("live_at")? })
+                Ok(InstanceRecord {
+                    row: instance_row(r)?,
+                    live: r.try_get("live")?,
+                    live_at: r.try_get("live_at").map(crate::db_time::from_pg)?,
+                })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()?)
     }
@@ -152,12 +158,13 @@ impl Store {
     /// Instances that stopped heart-beating without signing off: seen within the last
     /// `keep_hours`, but not within the last `alive_seconds`.
     pub async fn instances_stopped(&self, alive_seconds: i64, keep_hours: i64) -> Result<Vec<InstanceRow>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ROW_COLUMNS} FROM instances
              WHERE heartbeat_at <= now() - make_interval(secs => $1)
                AND heartbeat_at > now() - make_interval(hours => $2)
              ORDER BY heartbeat_at DESC"
-        ))
+        )))
         .bind(alive_seconds as f64)
         .bind(keep_hours as i32)
         .fetch_all(&self.pool)

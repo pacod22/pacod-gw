@@ -10,7 +10,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::params::{Filters, Format, Params, USAGE_FILTERS};
@@ -310,8 +310,8 @@ impl From<[f64; 5]> for Weights {
 
 #[derive(Serialize)]
 pub struct Ranking {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     kind: &'static str,
     by: &'static str,
     preset: &'static str,

@@ -7,7 +7,7 @@
 #                                          browser by a resolver rule
 #
 # Test values only; nothing here is used anywhere else. The logs follow
-# pacod-demo/docs/LOGGING.md: every service rotates its log (x-logging).
+# pacod-stack/docs/LOGGING.md: every service rotates its log (x-logging).
 
 name: pid-oidf
 

@@ -3,7 +3,7 @@ name = "pacod-id"
 description = "pacod-id: an OpenID Connect provider with the accounts, organisations and role bindings that several products share."
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 license = "Apache-2.0"
 publish = false
 # Products may start this service in process in their tests, from a vendored copy as a path
@@ -27,7 +27,6 @@ argon2 = "0.5"
 axum = { version = "0.8", features = ["http2", "macros"] }
 base64 = "0.22"
 bcrypt = "0.19"
-chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 hex = "0.4"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "tokio1-rustls", "ring", "webpki-roots"] }
@@ -42,8 +41,10 @@ ring = "0.17"
 rsa = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "json", "time", "migrate", "macros"] }
 subtle = "2"
+# Timestamps (src/clock.rs); sqlx maps timestamptz to it.
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"

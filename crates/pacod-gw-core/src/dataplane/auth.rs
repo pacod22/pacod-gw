@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, Uri};
-use chrono::Utc;
+use jiff::Timestamp;
 use parking_lot::Mutex;
 
 use super::Gw;
@@ -142,7 +142,7 @@ pub fn identify(gw: &Gw, headers: &HeaderMap, peer: Option<IpAddr>) -> Result<Ca
     }
     let snapshot = gw.config.snapshot();
     let hmac = gw.boot.pepper.hash(presented);
-    let key = snapshot.key(&hmac, Utc::now()).cloned().ok_or_else(fail)?;
+    let key = snapshot.key(&hmac, Timestamp::now()).cloned().ok_or_else(fail)?;
     let workspace = snapshot
         .workspace_of(&key)
         .cloned()

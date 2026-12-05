@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::{AuditPart, AuditRecord};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -26,7 +26,7 @@ pub struct AttachmentRow {
     pub hash: String,
     pub content: String,
     pub bytes: u64,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// One row of `message_audit`.
@@ -34,8 +34,8 @@ pub struct AttachmentRow {
 pub struct AuditRow {
     pub audit_id: String,
     pub event_id: Uuid,
-    pub timestamp: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub timestamp: Timestamp,
+    pub expires_at: Timestamp,
     pub organisation_id: String,
     pub workspace_id: String,
     pub key_id: String,
@@ -198,8 +198,8 @@ mod tests {
         let record = AuditRecord {
             audit_id: "aud_1".into(),
             event_id: Uuid::from_u128(7),
-            timestamp: Utc::now(),
-            expires_at: Utc::now(),
+            timestamp: Timestamp::now(),
+            expires_at: Timestamp::now(),
             organisation_id: "org".into(),
             workspace_id: "ws".into(),
             key_id: "key".into(),

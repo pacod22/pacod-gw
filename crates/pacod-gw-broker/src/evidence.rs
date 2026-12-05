@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_broker_client::{Outcome, UsageReport};
 use serde_json::Value;
 
@@ -45,41 +45,41 @@ pub fn report(event: &Value, ticket: &str) -> Option<UsageReport> {
 #[derive(Debug, Clone)]
 pub struct Held {
     pub ticket: String,
-    pub issued: DateTime<Utc>,
+    pub issued: Timestamp,
     /// The newest call already reported, and the ids of calls at that instant.
-    pub reported_to: DateTime<Utc>,
+    pub reported_to: Timestamp,
     pub seen: HashSet<String>,
     pub hour: i64,
     pub sent_this_hour: u32,
 }
 
 impl Held {
-    pub fn new(ticket: String, issued: DateTime<Utc>) -> Self {
+    pub fn new(ticket: String, issued: Timestamp) -> Self {
         Self {
             ticket,
             issued,
             reported_to: issued,
             seen: HashSet::new(),
-            hour: issued.timestamp() / 3600,
+            hour: issued.as_second() / 3600,
             sent_this_hour: 0,
         }
     }
 
     /// Tickets last 24 hours on the broker by default; a fresh one well before keeps reports valid.
-    pub fn stale(&self, now: DateTime<Utc>) -> bool {
-        now - self.issued > chrono::Duration::hours(12)
+    pub fn stale(&self, now: Timestamp) -> bool {
+        now.duration_since(self.issued) > jiff::SignedDuration::from_hours(12)
     }
 
     /// The calls of a batch to report now: newer than what was reported, not seen, within the
     /// hour's budget. `events` come newest first, as the gateway lists them.
-    pub fn take(&mut self, events: Vec<Value>, budget: u32, now: DateTime<Utc>) -> Vec<UsageReport> {
-        if self.hour != now.timestamp() / 3600 {
-            self.hour = now.timestamp() / 3600;
+    pub fn take(&mut self, events: Vec<Value>, budget: u32, now: Timestamp) -> Vec<UsageReport> {
+        if self.hour != now.as_second() / 3600 {
+            self.hour = now.as_second() / 3600;
             self.sent_this_hour = 0;
         }
-        let mut fresh: VecDeque<(DateTime<Utc>, String, Value)> = VecDeque::new();
+        let mut fresh: VecDeque<(Timestamp, String, Value)> = VecDeque::new();
         for e in events {
-            let Some(at) = e["timestamp"].as_str().and_then(|t| t.parse::<DateTime<Utc>>().ok()) else { continue };
+            let Some(at) = e["timestamp"].as_str().and_then(|t| t.parse::<Timestamp>().ok()) else { continue };
             let id = e["id"].as_str().unwrap_or_default().to_string();
             if at < self.reported_to || at < self.issued || (at == self.reported_to && self.seen.contains(&id)) {
                 continue;
@@ -146,9 +146,9 @@ mod tests {
 
     #[test]
     fn only_new_calls_within_the_budget_after_the_ticket() {
-        let issued: DateTime<Utc> = "2026-11-04T10:00:00Z".parse().unwrap();
+        let issued: Timestamp = "2026-11-04T10:00:00Z".parse().unwrap();
         let mut h = Held::new("tkt".into(), issued);
-        let now: DateTime<Utc> = "2026-11-04T10:30:00Z".parse().unwrap();
+        let now: Timestamp = "2026-11-04T10:30:00Z".parse().unwrap();
         // Newest first, as the gateway lists them; one before the ticket.
         let batch = vec![
             event("c", "2026-11-04T10:20:00Z", "ok", 200),

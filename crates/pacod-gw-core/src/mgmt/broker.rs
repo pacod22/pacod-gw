@@ -317,7 +317,7 @@ async fn resolve_pool(st: &AdminState, owner: &Owner, t: &crate::snapshot::Templ
     if doc == before && old.is_some() {
         return Ok(false);
     }
-    doc.resolved_at = Some(chrono::Utc::now());
+    doc.resolved_at = Some(jiff::Timestamp::now());
     let value = serde_json::to_value(&doc)?;
     let mut audit = system_audit("resolve_broker_pool", json!({ "template": t.name, "mode": from.mode }));
     audit.organisation_id = Some(owner.org_id().to_owned());

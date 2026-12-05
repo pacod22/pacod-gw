@@ -5,12 +5,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{Duration, Utc};
 use pacod_id_authz::{ScopeRef, Subject};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -65,7 +65,7 @@ async fn me<'a>(st: &'a Shared, headers: &HeaderMap, write: bool) -> ApiResult<M
 }
 
 fn recent(s: &Session) -> bool {
-    s.auth_time > Utc::now() - RECENT
+    s.auth_time > Timestamp::now() - RECENT
 }
 
 fn need_recent(s: &Session) -> ApiResult<()> {
@@ -161,7 +161,7 @@ async fn start_sign_in(
             &sha256(browser.as_bytes()),
             "start",
             None,
-            Utc::now() + oidc::authorize::FLOW_LIFETIME,
+            Timestamp::now() + oidc::authorize::FLOW_LIFETIME,
         )
         .await?;
     let page = if body.create { "signup" } else { "login" };
@@ -169,7 +169,7 @@ async fn start_sign_in(
         Json(json!({ "next": "redirect", "to": format!("{}/{page}?flow={flow_id}", realm.issuer) })).into_response();
     r.headers_mut().append(
         header::SET_COOKIE,
-        oidc::set_cookie(realm, oidc::FLOW, &browser, Some(oidc::authorize::FLOW_LIFETIME.num_seconds())),
+        oidc::set_cookie(realm, oidc::FLOW, &browser, Some(oidc::authorize::FLOW_LIFETIME.whole_seconds())),
     );
     Ok(r)
 }
@@ -291,7 +291,7 @@ async fn set_password(
     let ended = oidc::logout::end_others(&st, &m.account.id, &m.session.id, "password_changed").await?;
     st.store.session_reauthenticated(&m.session.id).await?;
     let params = BTreeMap::from([
-        ("when".to_owned(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string()),
+        ("when".to_owned(), format!("{} UTC", Timestamp::now().to_minute())),
         ("link".to_owned(), format!("{}/forgot-password", m.realm.issuer)),
     ]);
     mail::enqueue(&st, Template::PasswordChanged, &m.realm.name, &m.account.email, params).await?;
@@ -322,7 +322,7 @@ async fn change_email(State(st): State<Shared>, headers: HeaderMap, Json(body): 
     let taken = st.store.account_by_email(&email).await?.is_some();
     if hit.count <= 3 && !taken {
         let token = tokens::opaque();
-        let expires = Utc::now() + Duration::hours(i64::from(m.realm.verification_link_hours));
+        let expires = Timestamp::now() + Duration::hours(i64::from(m.realm.verification_link_hours));
         st.store
             .account_token_create(
                 &sha256(token.as_bytes()),

@@ -811,7 +811,7 @@ impl Account {
             tool: None,
             agent: self.caller.agent.as_ref().map(|a| a.id.as_str()),
         };
-        self.gw.limits.applicable(&subjects, chrono::Utc::now())
+        self.gw.limits.applicable(&subjects, jiff::Timestamp::now())
     }
 
     fn exhausted(&self) -> Option<GwError> {

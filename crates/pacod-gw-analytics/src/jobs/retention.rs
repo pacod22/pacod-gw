@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -47,14 +47,14 @@ pub const RETAINED: &[(&str, &str)] = &[
 ];
 
 /// Midnight UTC `days` days before the day of `now`: what is older goes.
-pub fn cutoff(now: DateTime<Utc>, days: u32) -> DateTime<Utc> {
-    let midnight = now.date_naive().and_hms_opt(0, 0, 0).expect("midnight exists").and_utc();
-    midnight.checked_sub_days(Days::new(u64::from(days))).unwrap_or(DateTime::<Utc>::MIN_UTC)
+pub fn cutoff(now: Timestamp, days: u32) -> Timestamp {
+    let midnight = crate::jobs::rollups::day_of(now);
+    midnight.checked_sub(SignedDuration::from_hours(24 * i64::from(days))).unwrap_or(Timestamp::MIN)
 }
 
 /// Deletes what each retention says is expired. Returns, per retention, how many usage events
 /// went.
-pub async fn run(clickhouse: &ClickHouse, work: &Value, now: DateTime<Utc>) -> anyhow::Result<Value> {
+pub async fn run(clickhouse: &ClickHouse, work: &Value, now: Timestamp) -> anyhow::Result<Value> {
     let work: Work = serde_json::from_value(work.clone())?;
     let mut by_days: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for w in &work.workspaces {
@@ -82,7 +82,7 @@ async fn delete(
     clickhouse: &ClickHouse,
     only: Option<&[String]>,
     except: &[String],
-    before: DateTime<Utc>,
+    before: Timestamp,
 ) -> anyhow::Result<u64> {
     let mut deleted = 0;
     for (table, time) in RETAINED {
@@ -112,8 +112,8 @@ mod tests {
 
     #[test]
     fn cutoffs_fall_on_midnight_utc() {
-        let now: DateTime<Utc> = "2026-10-10T17:45:00Z".parse().unwrap();
-        assert_eq!(cutoff(now, 30), "2026-09-10T00:00:00Z".parse::<DateTime<Utc>>().unwrap());
-        assert_eq!(cutoff(now, 1), "2026-10-09T00:00:00Z".parse::<DateTime<Utc>>().unwrap());
+        let now: Timestamp = "2026-10-10T17:45:00Z".parse().unwrap();
+        assert_eq!(cutoff(now, 30), "2026-09-10T00:00:00Z".parse::<Timestamp>().unwrap());
+        assert_eq!(cutoff(now, 1), "2026-10-09T00:00:00Z".parse::<Timestamp>().unwrap());
     }
 }

@@ -12,12 +12,12 @@ pub mod userinfo;
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 
+use crate::clock::{Duration, Timestamp};
 use axum::Json;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64};
-use chrono::{DateTime, Duration, Utc};
 use pacod_id_jose::Alg;
 use serde_json::{Value, json};
 use url::Url;
@@ -323,7 +323,7 @@ pub fn realm_by_host<'a>(st: &'a Shared, headers: &HeaderMap) -> Option<&'a Real
 pub struct Subject<'a> {
     pub account: &'a Account,
     pub sid: &'a str,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub amr: &'a [String],
     pub scope: &'a str,
 }
@@ -342,17 +342,17 @@ pub fn access_token(
     audience: Option<&str>,
     lifetime: Duration,
 ) -> Result<String, OAuthError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut claims = json!({
         "iss": realm.issuer,
         "sub": sub.account.id,
         "aud": audience.or(client.audience.as_deref()).unwrap_or_default(),
         "client_id": client.id,
-        "iat": now.timestamp(),
-        "exp": (now + lifetime).timestamp(),
+        "iat": now.unix(),
+        "exp": (now + lifetime).unix(),
         "jti": tokens::opaque(),
         "sid": sub.sid,
-        "auth_time": sub.auth_time.timestamp(),
+        "auth_time": sub.auth_time.unix(),
         "amr": sub.amr,
         "scope": sub.scope,
         "pid_kind": "user",
@@ -385,16 +385,16 @@ pub fn id_token(
     access_token: &str,
     roles: Option<&[String]>,
 ) -> Result<String, OAuthError> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let digest = sha256(access_token.as_bytes());
     let mut claims = json!({
         "iss": realm.issuer,
         "sub": sub.account.id,
         "aud": client.id,
         "azp": client.id,
-        "iat": now.timestamp(),
-        "exp": (now + ID_TOKEN_LIFETIME).timestamp(),
-        "auth_time": sub.auth_time.timestamp(),
+        "iat": now.unix(),
+        "exp": (now + ID_TOKEN_LIFETIME).unix(),
+        "auth_time": sub.auth_time.unix(),
         "sid": sub.sid,
         "amr": sub.amr,
         "at_hash": B64.encode(&digest[..16]),
@@ -444,13 +444,13 @@ pub async fn new_grant(
     st: &Shared,
     client: &Client,
     sub: &Subject<'_>,
-    session: Option<(&str, DateTime<Utc>)>,
+    session: Option<(&str, Timestamp)>,
     act: Option<&str>,
     code_hash: Option<&[u8]>,
 ) -> Result<String, OAuthError> {
     let id = tokens::new_id("grt");
     let token = tokens::token(tokens::REFRESH_PREFIX, &id);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (idle, expires) = match (session, client.refresh_idle_days) {
         // A browser's grant ends with its session.
         (Some((_, until)), _) => (None, until),
@@ -515,7 +515,7 @@ pub async fn issue_code(
     request: &Request,
     account: &Account,
     session: &str,
-    auth_time: DateTime<Utc>,
+    auth_time: Timestamp,
 ) -> Result<String, ApiError> {
     // A client that maps roles from addresses (Open WebUI merges accounts by address) gets
     // only proven ones.
@@ -542,7 +542,7 @@ pub async fn issue_code(
             request.nonce.as_deref(),
             &request.scope,
             auth_time,
-            Utc::now() + CODE_LIFETIME,
+            Timestamp::now() + CODE_LIFETIME,
         )
         .await?;
     let mut params = vec![("code", code.as_str()), ("iss", realm.issuer.as_str())];
@@ -606,11 +606,11 @@ pub async fn sign_in(
             ip: &caller.ip,
             user_agent: &caller.user_agent,
             device_label: &caller.device_label(),
-            expires_at: Utc::now() + lifetime,
+            expires_at: Timestamp::now() + lifetime,
         })
         .await?;
     let mut cookies =
-        vec![set_cookie(realm, SID, &cookie, remember_me.then(|| lifetime.num_seconds())), clear_cookie(realm, FLOW)];
+        vec![set_cookie(realm, SID, &cookie, remember_me.then(|| lifetime.whole_seconds())), clear_cookie(realm, FLOW)];
     let device =
         read_cookie(headers, &cookie_name(realm, DEVICE)).filter(|d| d.len() == 43).unwrap_or_else(tokens::opaque);
     let device_hash = st.boot.token_pepper.hash(&device);
@@ -620,13 +620,13 @@ pub async fn sign_in(
     if !known && had_others {
         let params = BTreeMap::from([
             ("device".to_owned(), caller.device_label()),
-            ("when".to_owned(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string()),
+            ("when".to_owned(), format!("{} UTC", Timestamp::now().to_minute())),
         ]);
         mail::enqueue(st, Template::NewSignIn, &realm.name, &account.email, params).await?;
     }
     st.store.account_signed_in(&account.id, &realm.name).await?;
     let to = match client {
-        Some(c) => issue_code(st, realm, c, &request, account, &sid, Utc::now()).await?,
+        Some(c) => issue_code(st, realm, c, &request, account, &sid, Timestamp::now()).await?,
         None => format!("{}{}", realm.issuer, request.redirect_uri),
     };
     st.store.flow_delete(&flow.id).await?;

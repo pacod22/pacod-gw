@@ -56,7 +56,7 @@ image-mock:
 
 # The development stack (deploy/compose): pacod-id on http://127.0.0.1:26070, mail on :26026.
 # The app file plus its standalone copies of the shared components, on the shared network
-# pacod-net (pacod-demo/docs/NETWORK.md).
+# pacod-net (pacod-stack/docs/NETWORK.md).
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml \
 	-f deploy/compose/docker-compose.standalone.yml --env-file deploy/compose/.env
 

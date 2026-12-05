@@ -99,7 +99,7 @@ bootstrapAdmin:
 # Required while ingress.enabled: the chart refuses to render without it.
 trustedProxies: ""
 
-# The log (pacod-demo/docs/LOGGING.md). PID_LOG_FORMAT: json | text (any case; anything else
+# The log (pacod-stack/docs/LOGGING.md). PID_LOG_FORMAT: json | text (any case; anything else
 # is json).
 logFormat: json
 # PID_LOG: a level (debug, info, warn, error; any case, warning = warn) or an EnvFilter directive.

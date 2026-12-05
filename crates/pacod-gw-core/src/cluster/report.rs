@@ -5,7 +5,7 @@
 //! request and error counts and the delay histogram rather than rates and percentiles, and
 //! successful calls and their summed time to the first byte rather than a mean.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::dataplane::Gw;
@@ -20,7 +20,7 @@ pub const VERSION: u32 = 1;
 #[serde(default)]
 pub struct LiveReport {
     pub v: u32,
-    pub taken_at: Option<DateTime<Utc>>,
+    pub taken_at: Option<Timestamp>,
     /// Calls in progress.
     pub in_flight: u64,
     /// The last minute.
@@ -135,7 +135,7 @@ impl LiveReport {
         let config = &gw.config;
         Self {
             v: VERSION,
-            taken_at: Some(Utc::now()),
+            taken_at: Some(Timestamp::now()),
             in_flight: gw.live.in_flight() as u64,
             traffic: gw.live.traffic_counts(),
             health: gw.live.health_counts(),

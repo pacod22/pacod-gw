@@ -235,7 +235,10 @@ mod tests {
         assert_eq!((c.tiers[0].above_input_tokens, c.tiers[0].rates.input), (200_000, Some(4.0)));
         assert_eq!(c.windows[0].weekdays, [6, 7]);
         assert_eq!(c.evidence_url, "https://example.com/catalog");
-        assert_eq!(c.checked_at.map(|t| t.to_rfc3339()).as_deref(), Some("2026-11-01T00:00:00+00:00"));
+        assert_eq!(
+            c.checked_at.map(pacod_gw_logging::time_text::rfc3339).as_deref(),
+            Some("2026-11-01T00:00:00+00:00")
+        );
         assert_eq!(rates(&p.rates).output, Some(10.0));
         assert_eq!(tiers(p)[0].rates.input, Some(4.0));
         assert_eq!(windows(p)[0].variant, "batch");

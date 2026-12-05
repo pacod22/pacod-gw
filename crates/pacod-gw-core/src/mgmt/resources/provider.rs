@@ -4,7 +4,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -206,7 +206,7 @@ pub struct CredentialView {
     /// Identifies the secret without revealing it.
     pub fingerprint: String,
     pub state: CredentialState,
-    pub retire_at: Option<DateTime<Utc>>,
+    pub retire_at: Option<Timestamp>,
     /// The key-encryption key this credential is encrypted with.
     pub kek_id: String,
 }
@@ -251,7 +251,7 @@ fn scope_ids(scope: &CredentialScope, snap: &Snapshot) -> (Option<String>, Optio
 /// Safe to run twice: a credential already disabled is left alone, and a concurrent change
 /// makes the update fail on its version.
 pub async fn disable_retired_credentials(st: &AdminState) -> anyhow::Result<usize> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let snap = st.config.snapshot();
     let mut tx = st.store.begin().await?;
     let disabled = disable_retired::<Credential>(&mut tx, &snap, now).await?
@@ -264,7 +264,7 @@ pub async fn disable_retired_credentials(st: &AdminState) -> anyhow::Result<usiz
 }
 
 /// [`disable_retired_credentials`] for one kind of credential.
-async fn disable_retired<T: StoredSecret>(tx: &mut Tx, snap: &Snapshot, now: DateTime<Utc>) -> anyhow::Result<usize> {
+async fn disable_retired<T: StoredSecret>(tx: &mut Tx, snap: &Snapshot, now: Timestamp) -> anyhow::Result<usize> {
     let mut disabled = 0;
     for row in tx.list(T::KIND, None).await? {
         let obj: Obj<T> = row.into_obj()?;
@@ -311,11 +311,11 @@ pub struct RewrapFailure {
 /// published which key they use. Re-wrapping while one of them runs would take the provider
 /// credentials away from it: it cannot open a data key wrapped under a key it does not have.
 pub async fn instances_without(store: &crate::store::Store, current: &Kek) -> anyhow::Result<Vec<String>> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let check = current.check_value();
     let mut out = Vec::new();
     for r in store.instance_records(crate::cluster::ALIVE_SECONDS).await? {
-        let fresh = r.live_at.is_some_and(|t| (now - t).num_seconds() < crate::cluster::ALIVE_SECONDS);
+        let fresh = r.live_at.is_some_and(|t| now.duration_since(t).as_secs() < crate::cluster::ALIVE_SECONDS);
         let report = if fresh { r.live.as_ref().and_then(crate::cluster::report::LiveReport::parse) } else { None };
         if !report.is_some_and(|rep| rep.secrets.kek_id == current.id && rep.secrets.kek == check) {
             out.push(r.row.id);
@@ -448,7 +448,7 @@ async fn store_credential(
     grace_hours: Option<u32>,
     audit: crate::store::AuditEntry,
 ) -> ApiResult<Item<CredentialView>> {
-    let grace = Duration::hours(i64::from(grace_hours.unwrap_or(24).min(720)));
+    let grace = jiff::SignedDuration::from_hours(i64::from(grace_hours.unwrap_or(24).min(720)));
     let mut tx = st.store.begin().await?;
     if doc.state == CredentialState::Current {
         retire_current(&mut tx, p, snap, &doc.provider_id, &doc.scope, id, grace).await?;
@@ -476,14 +476,14 @@ async fn retire_current(
     provider_id: &str,
     scope: &CredentialScope,
     replacing_with: &str,
-    grace: Duration,
+    grace: SignedDuration,
 ) -> ApiResult<()> {
     let (org, ws) = scope_ids(scope, snap);
     for row in tx.list(Credential::KIND, Some(provider_id)).await? {
         let mut old: Obj<Credential> = row.into_obj()?;
         if old.id != replacing_with && &old.doc.scope == scope && old.doc.state == CredentialState::Current {
             old.doc.state = CredentialState::Retiring;
-            old.doc.retire_at = Some(Utc::now() + grace);
+            old.doc.retire_at = Some(Timestamp::now() + grace);
             let mut audit = p.audit(org.as_deref(), ws.as_deref());
             audit.action = "retire".into();
             tx.update(&old.id, None, None, &serde_json::to_value(&old.doc).map_err(ApiError::internal)?, audit).await?;
@@ -566,7 +566,16 @@ async fn set_credential_state(
     let (org, ws) = scope_ids(&obj.doc.scope, &snap);
     let mut tx = st.store.begin().await?;
     if input.state == CredentialState::Current {
-        retire_current(&mut tx, &p, &snap, &obj.doc.provider_id, &obj.doc.scope, &obj.id, Duration::hours(24)).await?;
+        retire_current(
+            &mut tx,
+            &p,
+            &snap,
+            &obj.doc.provider_id,
+            &obj.doc.scope,
+            &obj.id,
+            jiff::SignedDuration::from_hours(24),
+        )
+        .await?;
         obj.doc.retire_at = None;
     }
     obj.doc.state = input.state;
