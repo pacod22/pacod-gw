@@ -14,7 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -243,7 +243,7 @@ pub struct ToolCredentialView {
     /// Identifies the secret without revealing it.
     pub fingerprint: String,
     pub state: CredentialState,
-    pub retire_at: Option<DateTime<Utc>>,
+    pub retire_at: Option<Timestamp>,
     /// The key-encryption key this credential is encrypted with.
     pub kek_id: String,
 }
@@ -377,7 +377,7 @@ pub(super) async fn create_credential_for(
         state: if input.make_current { CredentialState::Current } else { CredentialState::Retiring },
         retire_at: None,
     };
-    let grace = Duration::hours(i64::from(input.grace_hours.unwrap_or(24).min(720)));
+    let grace = jiff::SignedDuration::from_hours(i64::from(input.grace_hours.unwrap_or(24).min(720)));
     let mut tx = st.store.begin().await?;
     if doc.state == CredentialState::Current {
         retire_current(&mut tx, p, &owner.org, &owner.id, &scope, &id, grace).await?;
@@ -405,13 +405,13 @@ async fn retire_current(
     owner_id: &str,
     scope: &CredentialScope,
     replacing_with: &str,
-    grace: Duration,
+    grace: SignedDuration,
 ) -> ApiResult<()> {
     for row in tx.list(ConnectorCredential::KIND, Some(owner_id)).await? {
         let mut old: Obj<ConnectorCredential> = row.into_obj()?;
         if old.id != replacing_with && &old.doc.scope == scope && old.doc.state == CredentialState::Current {
             old.doc.state = CredentialState::Retiring;
-            old.doc.retire_at = Some(Utc::now() + grace);
+            old.doc.retire_at = Some(Timestamp::now() + grace);
             let mut audit = p.audit(Some(org), workspace_of(scope));
             audit.action = "retire".into();
             tx.update(&old.id, None, None, &serde_json::to_value(&old.doc).map_err(ApiError::internal)?, audit).await?;
@@ -478,7 +478,16 @@ pub(super) async fn set_credential_state_for(
     let (owner, mut cred) = load_credential(st, p, params, &snap, kind, label).await?;
     let mut tx = st.store.begin().await?;
     if input.state == CredentialState::Current {
-        retire_current(&mut tx, p, &owner.org, &owner.id, &cred.doc.scope, &cred.id, Duration::hours(24)).await?;
+        retire_current(
+            &mut tx,
+            p,
+            &owner.org,
+            &owner.id,
+            &cred.doc.scope,
+            &cred.id,
+            jiff::SignedDuration::from_hours(24),
+        )
+        .await?;
         cred.doc.retire_at = None;
     }
     cred.doc.state = input.state;
@@ -565,8 +574,8 @@ pub enum ToolStatus {
 pub struct SeenView {
     pub definition: Value,
     pub hash: String,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -576,7 +585,7 @@ pub struct PinView {
     pub hash: String,
     pub state: PinState,
     pub approved_by: String,
-    pub approved_at: DateTime<Utc>,
+    pub approved_at: Timestamp,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -594,7 +603,7 @@ pub struct ToolView {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProbeRunView {
-    pub probed_at: DateTime<Utc>,
+    pub probed_at: Timestamp,
     /// The protocol revision the server speaks; empty when the probe failed.
     pub version: String,
     pub ok: bool,
@@ -685,7 +694,7 @@ pub async fn probe_server(st: &AdminState, server_id: &str) -> anyhow::Result<Op
         anyhow::bail!("the tool server is not active");
     };
     let hub = st.gw.tools.as_ref().ok_or_else(|| anyhow::anyhow!("this gateway calls no tool servers"))?;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let probed = match probe::probe(&hub.client, &rt.target(None, MAX_PROBE_BYTES)).await {
         Ok(p) => p,
         Err(e) => {
@@ -797,7 +806,7 @@ async fn approve(
         hash: item.hash,
         state: PinState::Approved,
         approved_by: p.id.clone(),
-        approved_at: Utc::now(),
+        approved_at: Timestamp::now(),
     };
     let mut audit = p.audit(Some(&org), None);
     audit.action = "approve".into();
@@ -858,7 +867,7 @@ pub async fn upkeep(st: &AdminState) {
     let active: Vec<String> =
         snap.organisations.values().flat_map(|o| o.tool_servers.values().map(|s| s.id.clone())).collect();
     if hours > 0 {
-        let due_before = Utc::now() - Duration::hours(i64::from(hours));
+        let due_before = Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(hours));
         let due = active
             .iter()
             .filter(|id| runs.iter().find(|r| &r.owner_id == *id).is_none_or(|r| r.probed_at < due_before))
@@ -984,22 +993,22 @@ mod tests {
             hash: hash.into(),
             state,
             approved_by: "u".into(),
-            approved_at: Utc::now(),
+            approved_at: Timestamp::now(),
         }
     }
 
-    fn seen(hash: &str, last_seen: DateTime<Utc>) -> ProbedItem {
+    fn seen(hash: &str, last_seen: Timestamp) -> ProbedItem {
         ProbedItem { item: "t".into(), definition: json!({}), hash: hash.into(), first_seen: last_seen, last_seen }
     }
 
-    fn run(at: DateTime<Utc>, ok: bool) -> ProbeRun {
+    fn run(at: Timestamp, ok: bool) -> ProbeRun {
         ProbeRun { owner_id: "s".into(), probed_at: at, version: String::new(), ok, problem: String::new(), tools: 1 }
     }
 
     #[test]
     fn a_tool_stands_by_what_the_server_lists_against_what_was_approved() {
-        let now = Utc::now();
-        let earlier = now - Duration::hours(1);
+        let now = Timestamp::now();
+        let earlier = now - jiff::SignedDuration::from_hours(1);
         let last = run(now, true);
         assert_eq!(status_of(None, Some(&seen("a", now)), Some(&last)), ToolStatus::New);
         assert_eq!(

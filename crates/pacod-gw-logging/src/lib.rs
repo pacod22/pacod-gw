@@ -19,6 +19,7 @@
 //! operator switches on), and this crate adds no host name, process id or colour codes.
 
 mod format;
+pub mod time_text;
 
 use tracing::level_filters::LevelFilter;
 use tracing_log::AsLog;

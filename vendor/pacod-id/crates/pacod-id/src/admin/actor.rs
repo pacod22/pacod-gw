@@ -6,10 +6,10 @@
 //! The hosted admin pages (`/ui-api/v1/admin/*`) act as the signed-in person, by
 //! the session cookie alone; their writes must come from the realm's own pages.
 
+use crate::clock::Timestamp;
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
-use chrono::Utc;
 use pacod_id_authz::{Catalog, GrantError, ScopeRef, Subject};
 use serde_json::json;
 
@@ -94,7 +94,7 @@ impl Actor {
             .verify(token, &[pacod_id_jose::Alg::RS256, pacod_id_jose::Alg::ES256])
             .map_err(|_| denied())?;
         let c = &v.claims;
-        let fresh = c["exp"].as_i64().is_some_and(|e| e > Utc::now().timestamp());
+        let fresh = c["exp"].as_i64().is_some_and(|e| e > Timestamp::now().unix());
         if v.header.typ.as_deref() != Some("at+jwt") || c["aud"] != "pacod-id" || !fresh {
             return Err(denied());
         }

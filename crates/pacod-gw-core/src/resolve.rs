@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::dataplane::errors::GwError;
 use crate::model::{Family, ModelState, Status};
@@ -28,7 +28,7 @@ pub struct Target {
     pub template: Option<Arc<TemplateRt>>,
     pub terms: GrantTerms,
     /// Set when the model is deprecated: its sunset date, if one is set.
-    pub deprecated: Option<Option<DateTime<Utc>>>,
+    pub deprecated: Option<Option<Timestamp>>,
     /// The position in the template's pool of the model the target came from.
     pub pool_index: Option<usize>,
 }
@@ -43,7 +43,7 @@ impl Target {
     pub fn deprecation_header(&self, snap: &Snapshot) -> Option<String> {
         let sunset = self.deprecated.as_ref()?;
         let mut out = match sunset {
-            Some(t) => t.format("%Y-%m-%d").to_string(),
+            Some(t) => t.strftime("%Y-%m-%d").to_string(),
             None => "true".to_owned(),
         };
         if let Some(s) = self.model.doc.successor_id.as_ref().and_then(|id| snap.models.get(id)) {
@@ -86,7 +86,7 @@ pub fn template_for(ws: &WorkspaceRt, key: &KeyRt, name: &str) -> Result<Arc<Tem
 
 /// The model that serves, the model it replaced (if any), and for a deprecated model its
 /// sunset date.
-type Served = (Arc<ModelRt>, Option<Arc<ModelRt>>, Option<Option<DateTime<Utc>>>);
+type Served = (Arc<ModelRt>, Option<Arc<ModelRt>>, Option<Option<Timestamp>>);
 
 /// Applies the life cycle to a model the workspace may use.
 fn apply_life_cycle(
@@ -408,8 +408,8 @@ mod tests {
             name: None,
             doc,
             version: 1,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 

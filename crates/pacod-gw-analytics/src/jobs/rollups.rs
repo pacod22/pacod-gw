@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Duration, DurationRound, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,9 +21,9 @@ use crate::storage::{Binds, ClickHouse, ClickHouseError};
 /// Hours never built that one run takes on, newest first.
 const BACKFILL_HOURS: u64 = 48;
 /// The recent past in which every run looks for hours never built.
-const RECENT: Duration = Duration::days(2);
+const RECENT: Duration = Duration::from_hours(24 * 2);
 /// How much older history one step of the backfill looks at.
-const BACKFILL_WINDOW: Duration = Duration::days(7);
+const BACKFILL_WINDOW: Duration = Duration::from_hours(24 * 7);
 /// Steps of the backfill in one run.
 const BACKFILL_STEPS: usize = 10;
 /// Late marks one run takes on.
@@ -37,27 +37,34 @@ const SUMS: &str = "count() AS requests, countIf(status != 'ok') AS errors, \
 
 #[derive(Deserialize)]
 struct Bucket {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
 }
 
-pub fn hour_of(t: DateTime<Utc>) -> DateTime<Utc> {
-    t.duration_trunc(Duration::hours(1)).unwrap_or(t)
+pub fn hour_of(t: Timestamp) -> Timestamp {
+    trunc(t, 3600)
 }
 
-pub fn day_of(t: DateTime<Utc>) -> DateTime<Utc> {
-    t.duration_trunc(Duration::days(1)).unwrap_or(t)
+/// Midnight UTC of the day of `t`.
+pub fn day_of(t: Timestamp) -> Timestamp {
+    trunc(t, 86_400)
 }
 
-async fn buckets(clickhouse: &ClickHouse, sql: &str, binds: &Binds) -> Result<Vec<DateTime<Utc>>, ClickHouseError> {
+/// `t` rounded down to a whole multiple of `seconds` since the Unix epoch.
+fn trunc(t: Timestamp, seconds: i128) -> Timestamp {
+    let nanos = t.as_nanosecond();
+    Timestamp::from_nanosecond(nanos - nanos.rem_euclid(seconds * 1_000_000_000)).unwrap_or(t)
+}
+
+async fn buckets(clickhouse: &ClickHouse, sql: &str, binds: &Binds) -> Result<Vec<Timestamp>, ClickHouseError> {
     Ok(clickhouse.fetch::<Bucket>(sql, binds).await?.into_iter().map(|b| b.bucket).collect())
 }
 
 /// One run at `now`. Returns how many hours and days were rebuilt.
-pub async fn run(clickhouse: &ClickHouse, now: DateTime<Utc>) -> anyhow::Result<Value> {
+pub async fn run(clickhouse: &ClickHouse, now: Timestamp) -> anyhow::Result<Value> {
     let current_hour = hour_of(now);
     let today = day_of(now);
-    let mut hours: BTreeSet<DateTime<Utc>> =
-        [current_hour - Duration::hours(1), current_hour - Duration::hours(2)].into();
+    let mut hours: BTreeSet<Timestamp> =
+        [current_hour - Duration::from_hours(1), current_hour - Duration::from_hours(2)].into();
 
     let mut binds = Binds::new();
     let late_sql = format!(
@@ -78,7 +85,7 @@ pub async fn run(clickhouse: &ClickHouse, now: DateTime<Utc>) -> anyhow::Result<
     }
 
     // The closed days of those hours.
-    let days: BTreeSet<DateTime<Utc>> = hours.iter().map(|h| day_of(*h)).filter(|d| *d < today).collect();
+    let days: BTreeSet<Timestamp> = hours.iter().map(|h| day_of(*h)).filter(|d| *d < today).collect();
     for day in &days {
         rebuild_day(clickhouse, *day).await?;
     }
@@ -86,7 +93,7 @@ pub async fn run(clickhouse: &ClickHouse, now: DateTime<Utc>) -> anyhow::Result<
     // The marks this run has seen are done; one set since stays.
     if !late.is_empty() {
         let mut binds = Binds::new();
-        let late: Vec<String> = late.iter().map(|h| h.format("%Y-%m-%d %H:%M:%S").to_string()).collect();
+        let late: Vec<String> = late.iter().map(|h| h.strftime("%Y-%m-%d %H:%M:%S").to_string()).collect();
         let sql = format!(
             "DELETE FROM rollup_late WHERE marked_at <= {now} AND has(arrayMap(x -> toDateTime(x, 'UTC'), {late}), bucket)",
             now = binds.timestamp(now),
@@ -98,11 +105,7 @@ pub async fn run(clickhouse: &ClickHouse, now: DateTime<Utc>) -> anyhow::Result<
 }
 
 /// The hours of `[from, to)` that have events and were never built, newest first.
-async fn unbuilt(
-    clickhouse: &ClickHouse,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-) -> Result<Vec<DateTime<Utc>>, ClickHouseError> {
+async fn unbuilt(clickhouse: &ClickHouse, from: Timestamp, to: Timestamp) -> Result<Vec<Timestamp>, ClickHouseError> {
     let mut binds = Binds::new();
     let sql = format!(
         "SELECT DISTINCT toStartOfHour(timestamp) AS bucket FROM {USAGE_TABLE} \
@@ -118,12 +121,12 @@ async fn unbuilt(
 
 #[derive(Deserialize)]
 struct Newest {
-    newest: Option<DateTime<Utc>>,
+    newest: Option<Timestamp>,
 }
 
 /// Older hours never built, at most a run's worth: walks back from the frontier, a week at a
 /// time, skipping empty stretches, and moves the frontier past each week it has covered.
-async fn backfill(clickhouse: &ClickHouse, recent_from: DateTime<Utc>) -> Result<Vec<DateTime<Utc>>, ClickHouseError> {
+async fn backfill(clickhouse: &ClickHouse, recent_from: Timestamp) -> Result<Vec<Timestamp>, ClickHouseError> {
     let stored = buckets(
         clickhouse,
         "SELECT value AS bucket FROM rollup_progress FINAL WHERE name = 'backfill_before'",
@@ -140,7 +143,7 @@ async fn backfill(clickhouse: &ClickHouse, recent_from: DateTime<Utc>) -> Result
             f = binds.timestamp(frontier),
         );
         let Some(newest) = clickhouse.fetch_one::<Newest>(&sql, &binds).await?.newest else { break };
-        let end = hour_of(newest) + Duration::hours(1);
+        let end = hour_of(newest) + Duration::from_hours(1);
         let start = end - BACKFILL_WINDOW;
         let hours = unbuilt(clickhouse, start, end).await?;
         let complete = (hours.len() as u64) < BACKFILL_HOURS;
@@ -157,7 +160,7 @@ async fn backfill(clickhouse: &ClickHouse, recent_from: DateTime<Utc>) -> Result
         let mut binds = Binds::new();
         let sql = format!(
             "INSERT INTO rollup_progress (name, value, updated) VALUES ('backfill_before', toDateTime({f}, 'UTC'), now64(3))",
-            f = binds.int64(frontier.timestamp()),
+            f = binds.int64(frontier.as_second()),
         );
         clickhouse.command(&sql, &binds, &[]).await?;
     }
@@ -165,14 +168,14 @@ async fn backfill(clickhouse: &ClickHouse, recent_from: DateTime<Utc>) -> Result
 }
 
 fn generation() -> u64 {
-    Utc::now().timestamp_nanos_opt().unwrap_or_default().max(0) as u64
+    u64::try_from(Timestamp::now().as_nanosecond()).unwrap_or_default()
 }
 
 /// Writes one hour's rollup rows anew and records the hour as built.
-pub async fn rebuild_hour(clickhouse: &ClickHouse, hour: DateTime<Utc>) -> Result<(), ClickHouseError> {
+pub async fn rebuild_hour(clickhouse: &ClickHouse, hour: Timestamp) -> Result<(), ClickHouseError> {
     let g = generation();
     let mut binds = Binds::new();
-    let (from, to) = (binds.timestamp(hour), binds.timestamp(hour + Duration::hours(1)));
+    let (from, to) = (binds.timestamp(hour), binds.timestamp(hour + Duration::from_hours(1)));
     let gen_ = binds.uint64(g);
     let insert = format!(
         "INSERT INTO {HOURLY_TABLE} (bucket, organisation_id, workspace_id, key_id, provider, model, template, status, \
@@ -187,10 +190,10 @@ pub async fn rebuild_hour(clickhouse: &ClickHouse, hour: DateTime<Utc>) -> Resul
 }
 
 /// Writes one day's end-user rollup rows anew and records the day as built.
-pub async fn rebuild_day(clickhouse: &ClickHouse, day: DateTime<Utc>) -> Result<(), ClickHouseError> {
+pub async fn rebuild_day(clickhouse: &ClickHouse, day: Timestamp) -> Result<(), ClickHouseError> {
     let g = generation();
     let mut binds = Binds::new();
-    let (from, to) = (binds.timestamp(day), binds.timestamp(day + Duration::days(1)));
+    let (from, to) = (binds.timestamp(day), binds.timestamp(day + Duration::from_hours(24)));
     let gen_ = binds.uint64(g);
     let insert = format!(
         "INSERT INTO {DAILY_END_USERS_TABLE} (bucket, organisation_id, workspace_id, end_user, requests, errors, \
@@ -209,13 +212,13 @@ async fn replace_older(
     clickhouse: &ClickHouse,
     table: &str,
     granularity: &str,
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     generation: u64,
 ) -> Result<(), ClickHouseError> {
     let mut binds = Binds::new();
     let sql = format!(
         "DELETE FROM {table} WHERE bucket = toDateTime({b}, 'UTC') AND generation < {g}",
-        b = binds.int64(bucket.timestamp()),
+        b = binds.int64(bucket.as_second()),
         g = binds.uint64(generation),
     );
     clickhouse.command(&sql, &binds, &[]).await?;
@@ -223,7 +226,7 @@ async fn replace_older(
     let sql = format!(
         "INSERT INTO rollup_built (granularity, bucket, generation) VALUES ({k}, toDateTime({b}, 'UTC'), {g})",
         k = binds.string(granularity),
-        b = binds.int64(bucket.timestamp()),
+        b = binds.int64(bucket.as_second()),
         g = binds.uint64(generation),
     );
     clickhouse.command(&sql, &binds, &[]).await
@@ -233,10 +236,10 @@ async fn replace_older(
 /// decides which hours are closed.
 pub async fn mark_late(
     clickhouse: &ClickHouse,
-    hours: &BTreeSet<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    hours: &BTreeSet<Timestamp>,
+    now: Timestamp,
 ) -> Result<(), ClickHouseError> {
-    let closed: Vec<i64> = hours.iter().filter(|h| **h < hour_of(now)).map(|h| h.timestamp()).collect();
+    let closed: Vec<i64> = hours.iter().filter(|h| **h < hour_of(now)).map(|h| h.as_second()).collect();
     if closed.is_empty() {
         return Ok(());
     }
@@ -254,8 +257,8 @@ mod tests {
 
     #[test]
     fn buckets_are_whole_hours_and_days_in_utc() {
-        let t: DateTime<Utc> = "2026-10-10T17:45:12Z".parse().unwrap();
-        assert_eq!(hour_of(t), "2026-10-10T17:00:00Z".parse::<DateTime<Utc>>().unwrap());
-        assert_eq!(day_of(t), "2026-10-10T00:00:00Z".parse::<DateTime<Utc>>().unwrap());
+        let t: Timestamp = "2026-10-10T17:45:12Z".parse().unwrap();
+        assert_eq!(hour_of(t), "2026-10-10T17:00:00Z".parse::<Timestamp>().unwrap());
+        assert_eq!(day_of(t), "2026-10-10T00:00:00Z".parse::<Timestamp>().unwrap());
     }
 }

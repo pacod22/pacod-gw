@@ -2,7 +2,7 @@
 //! workspace: their items in order, which a call that names the conversation is given before
 //! its own input, and to which its input and answer are added.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sqlx::Row;
 
 use super::responses::{StoredResponse, Whose};
@@ -20,10 +20,10 @@ pub struct Conversation {
     pub user_id: String,
     /// Up to 16 string pairs, as the caller set them.
     pub metadata: serde_json::Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// When an item was last added: the retention counts from here.
-    pub used_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub used_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// An item of a conversation.
@@ -73,9 +73,9 @@ fn conversation_of(r: &sqlx::postgres::PgRow) -> Result<Conversation, sqlx::Erro
         end_user: r.try_get("end_user")?,
         user_id: r.try_get("user_id")?,
         metadata: r.try_get("metadata")?,
-        created_at: r.try_get("created_at")?,
-        used_at: r.try_get("used_at")?,
-        expires_at: r.try_get("expires_at")?,
+        created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+        used_at: r.try_get("used_at").map(crate::db_time::from_pg)?,
+        expires_at: r.try_get("expires_at").map(crate::db_time::from_pg)?,
     })
 }
 
@@ -96,7 +96,7 @@ async fn append(
     workspace_id: &str,
     id: &str,
     items: &[ConversationItem],
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 ) -> Result<bool, StoreError> {
     let found = sqlx::query(
         "UPDATE conversations SET used_at = now(), expires_at = greatest(expires_at, $3)
@@ -104,7 +104,7 @@ async fn append(
     )
     .bind(workspace_id)
     .bind(id)
-    .bind(expires_at)
+    .bind(crate::db_time::to_pg(expires_at))
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -150,9 +150,9 @@ impl Store {
         .bind(&c.end_user)
         .bind(&c.user_id)
         .bind(&c.metadata)
-        .bind(c.created_at)
-        .bind(c.used_at)
-        .bind(c.expires_at)
+        .bind(crate::db_time::to_pg(c.created_at))
+        .bind(crate::db_time::to_pg(c.used_at))
+        .bind(crate::db_time::to_pg(c.expires_at))
         .execute(&mut *tx)
         .await?;
         append(&mut tx, &c.workspace_id, &c.id, items, c.expires_at).await?;
@@ -162,9 +162,10 @@ impl Store {
 
     /// A workspace's conversation, unless it has expired.
     pub async fn conversation(&self, workspace_id: &str, id: &str) -> Result<Option<Conversation>, StoreError> {
-        let row = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM conversations WHERE workspace_id = $1 AND id = $2 AND expires_at > now()"
-        ))
+        )))
         .bind(workspace_id)
         .bind(id)
         .fetch_optional(self.pool())
@@ -180,10 +181,11 @@ impl Store {
         id: &str,
         metadata: &serde_json::Value,
     ) -> Result<Option<Conversation>, StoreError> {
-        let row = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE conversations SET metadata = $3 WHERE workspace_id = $1 AND id = $2 AND expires_at > now()
              RETURNING {COLUMNS}"
-        ))
+        )))
         .bind(workspace_id)
         .bind(id)
         .bind(metadata)
@@ -210,7 +212,7 @@ impl Store {
         workspace_id: &str,
         id: &str,
         items: &[ConversationItem],
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<bool, StoreError> {
         let mut tx = self.pool().begin().await?;
         let found = append(&mut tx, workspace_id, id, items, expires_at).await?;
@@ -232,13 +234,14 @@ impl Store {
             return Ok(None);
         }
         let (cmp, order) = if ascending { (">", "ASC") } else { ("<", "DESC") };
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT item_id, end_user, user_id, response_id, item FROM conversation_items
              WHERE conversation_id = $1 AND workspace_id = $2
                AND ($3::text IS NULL OR seq {cmp} (SELECT seq FROM conversation_items
                     WHERE conversation_id = $1 AND item_id = $3 ORDER BY seq DESC LIMIT 1))
              ORDER BY seq {order} LIMIT $4"
-        ))
+        )))
         .bind(id)
         .bind(workspace_id)
         .bind(after)
@@ -326,7 +329,7 @@ impl Store {
         workspace_id: &str,
         id: &str,
         items: &[ConversationItem],
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<bool, StoreError> {
         let mut tx = self.pool().begin().await?;
         if !append(&mut tx, workspace_id, id, items, expires_at).await? {
@@ -344,17 +347,19 @@ impl Store {
     pub async fn conversations_erase(&self, workspace_id: &str, whose: Whose<'_>) -> Result<(u64, u64), StoreError> {
         let (column, value) = whose.column();
         let mut tx = self.pool().begin().await?;
-        let items = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let items = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM conversation_items WHERE workspace_id = $1 AND ({column} = $2
                  OR conversation_id IN (SELECT id FROM conversations WHERE workspace_id = $1 AND {column} = $2))"
-        ))
+        )))
         .bind(workspace_id)
         .bind(value)
         .execute(&mut *tx)
         .await?
         .rows_affected();
         let conversations =
-            sqlx::query(&format!("DELETE FROM conversations WHERE workspace_id = $1 AND {column} = $2"))
+            // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM conversations WHERE workspace_id = $1 AND {column} = $2")))
                 .bind(workspace_id)
                 .bind(value)
                 .execute(&mut *tx)

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tokio::sync::{Mutex, broadcast, watch};
 
 use super::{Snapshot, build_with};
@@ -23,7 +23,7 @@ pub struct InstanceInfo {
     pub id: String,
     pub role: String,
     pub hostname: String,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// New for every process; see `cluster::identity`.
     pub boot_id: String,
     pub home_id: Option<String>,

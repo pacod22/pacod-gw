@@ -154,7 +154,7 @@ pub fn cost(price: &Price, usage: &Usage, variant: &str) -> Costed {
 mod tests {
     use super::*;
     use crate::model::{PriceSource, PriceStatus};
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     fn price(rates: Rates) -> Price {
         Price {
@@ -165,7 +165,7 @@ mod tests {
             variants: Default::default(),
             tiers: Vec::new(),
             windows: Vec::new(),
-            effective_from: Utc::now(),
+            effective_from: Timestamp::now(),
             source: PriceSource::Manual,
             status: PriceStatus::Active,
             evidence_url: String::new(),
@@ -336,7 +336,6 @@ mod tests {
 
     #[test]
     fn windows_pick_a_variant_by_the_clock() {
-        use chrono::TimeZone;
         let mut p = price(Rates { input: Some(0.3), output: Some(1.2), ..Default::default() });
         p.variants.insert("off_peak".into(), Rates { input: Some(0.15), output: Some(0.6), ..Default::default() });
         // DeepSeek: off-peak outside 01-04 and 06-10 UTC on weekdays, and all weekend.
@@ -350,7 +349,9 @@ mod tests {
             weekdays: vec![6, 7],
             hours_utc: vec!["00:00-00:00".into()],
         });
-        let at = |d: u32, h: u32, m: u32| Utc.with_ymd_and_hms(2026, 10, d, h, m, 0).unwrap();
+        let at = |d: i8, h: i8, m: i8| {
+            jiff::civil::date(2026, 10, d).at(h, m, 0, 0).to_zoned(jiff::tz::TimeZone::UTC).unwrap().timestamp()
+        };
         // 2026-10-12 is a Monday.
         assert_eq!(p.window_variant(at(12, 0, 59), None), Some("off_peak"));
         assert_eq!(p.window_variant(at(12, 1, 0), None), None, "peak starts at 01:00");
@@ -387,7 +388,7 @@ mod tests {
     fn chinas_holidays_of_2026_are_the_published_ones() {
         let c = crate::model::HolidayCalendar::china_2026();
         assert_eq!(c.dates.len(), 33);
-        let day = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let day = |m, d| jiff::civil::date(2026, m, d);
         for (m, d) in [(1, 1), (2, 15), (2, 23), (4, 6), (5, 5), (6, 19), (9, 27), (10, 7)] {
             assert!(c.dates.contains(&day(m, d)), "{m}-{d}");
         }

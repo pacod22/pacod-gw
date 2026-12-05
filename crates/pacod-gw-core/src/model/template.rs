@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -281,7 +281,7 @@ pub struct BrokerPool {
     pub proposed: Option<Vec<PoolEntry>>,
     /// The broker resources of the members, by model name, for the console.
     pub resources: BTreeMap<String, String>,
-    pub resolved_at: Option<DateTime<Utc>>,
+    pub resolved_at: Option<Timestamp>,
     /// What could not be used, in words.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
@@ -331,7 +331,7 @@ pub struct TemplateVersion {
     /// The principal that saved it.
     #[serde(default)]
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// How many versions of a template are kept.
@@ -464,7 +464,7 @@ mod tests {
             spec: TemplateSpec::default(),
             comment: String::new(),
             created_by: String::new(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
         let t = Template {
             name: "planner".into(),

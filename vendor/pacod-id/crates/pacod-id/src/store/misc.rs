@@ -1,6 +1,6 @@
 //! Instances and client secrets.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 
 use super::{Store, StoreError};
@@ -11,7 +11,7 @@ pub struct InstanceRow {
     pub id: String,
     pub kek_id: String,
     pub kek_check: String,
-    pub seen_at: DateTime<Utc>,
+    pub seen_at: Timestamp,
 }
 
 impl Store {

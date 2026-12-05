@@ -10,7 +10,7 @@
 //! columns. A report with any other filter reads the events, as it does when its range holds
 //! no built bucket.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration as Duration, Timestamp};
 use serde::Deserialize;
 
 use super::params::Filters;
@@ -58,10 +58,10 @@ struct Count {
 /// and `start_of` giving the bucket. `None` when there is none.
 fn span(
     filters: &Filters,
-    now: DateTime<Utc>,
+    now: Timestamp,
     size: Duration,
-    start_of: fn(DateTime<Utc>) -> DateTime<Utc>,
-) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    start_of: fn(Timestamp) -> Timestamp,
+) -> Option<(Timestamp, Timestamp)> {
     let (Some(from), Some(to)) = filters.bounds() else { return None };
     let first = if start_of(from) == from { from } else { start_of(from) + size };
     let end = start_of(to).min(start_of(now));
@@ -76,9 +76,9 @@ pub async fn hourly(
     clickhouse: &ClickHouse,
     filters: &Filters,
     binds: &mut Binds,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<String>, ClickHouseError> {
-    let Some((first, end)) = span(filters, now, Duration::hours(1), hour_of) else { return Ok(None) };
+    let Some((first, end)) = span(filters, now, Duration::from_hours(1), hour_of) else { return Ok(None) };
     let mut probe = Binds::new();
     let Some(conditions) = filters.rollup_conditions(HOURLY_COLUMNS, &[], &mut probe) else { return Ok(None) };
     let built = |binds: &mut Binds| {
@@ -118,9 +118,9 @@ pub async fn daily_end_users(
     clickhouse: &ClickHouse,
     filters: &Filters,
     binds: &mut Binds,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<String>, ClickHouseError> {
-    let Some((first, end)) = span(filters, now, Duration::days(1), day_of) else { return Ok(None) };
+    let Some((first, end)) = span(filters, now, Duration::from_hours(24), day_of) else { return Ok(None) };
     let mut probe = Binds::new();
     let Some(conditions) = filters.rollup_conditions(END_USER_COLUMNS, &[HAS_END_USER], &mut probe) else {
         return Ok(None);

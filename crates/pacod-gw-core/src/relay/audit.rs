@@ -13,7 +13,7 @@ use std::time::Instant;
 use axum::http::HeaderMap;
 use base64::Engine;
 use bytes::{Bytes, BytesMut};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::audit::{AuditPart, AuditRecord};
 use serde_json::{Value, json};
 
@@ -52,7 +52,7 @@ pub fn plan(
     template: Option<&TemplateRt>,
     asked: Option<bool>,
     flagged: bool,
-    now: DateTime<Utc>,
+    now: Timestamp,
     draw: f64,
 ) -> Option<AuditPlan> {
     let s = &ws.settings;
@@ -112,7 +112,7 @@ pub fn refuses_unrecordable(
     ws: &WorkspaceRt,
     template: Option<&TemplateRt>,
     asked: Option<bool>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     what: Unrecordable,
 ) -> bool {
     let a = &ws.settings.audit;
@@ -657,7 +657,7 @@ impl AuditCapture {
             audit_id: self.id.clone(),
             event_id: event.id,
             timestamp: event.timestamp,
-            expires_at: event.timestamp + chrono::Duration::days(i64::from(self.plan.retention_days)),
+            expires_at: event.timestamp + jiff::SignedDuration::from_hours(24 * (i64::from(self.plan.retention_days))),
             organisation_id: event.organisation_id.clone(),
             workspace_id: event.workspace_id.clone(),
             key_id: event.key_id.clone(),
@@ -981,8 +981,8 @@ mod tests {
             name: None,
             doc,
             version: 1,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 
@@ -1016,17 +1016,17 @@ mod tests {
             route: crate::routing::bind(None, &[], "t", &mut Vec::new()),
             inherited: false,
         });
-        plan(&snap.workspaces["ws_1"], template.as_ref(), asked, false, Utc::now(), draw)
+        plan(&snap.workspaces["ws_1"], template.as_ref(), asked, false, Timestamp::now(), draw)
     }
 
     #[test]
     fn a_flagged_call_is_recorded_unless_a_higher_level_forbids_it() {
         let snap = |org: Value, ws: Value| snapshot(json!({}), org, ws);
         let off = snap(json!({}), json!({ "audit": { "mode": "off", "sample": 0.1 } }));
-        let p = plan(&off.workspaces["ws_1"], None, None, true, Utc::now(), 0.9);
+        let p = plan(&off.workspaces["ws_1"], None, None, true, Timestamp::now(), 0.9);
         assert!(p.is_some(), "flagged: the switch and sampling do not apply");
         let forbid = snap(json!({ "audit": { "rule": "forbid" } }), json!({}));
-        assert!(plan(&forbid.workspaces["ws_1"], None, None, true, Utc::now(), 0.0).is_none());
+        assert!(plan(&forbid.workspaces["ws_1"], None, None, true, Timestamp::now(), 0.0).is_none());
     }
 
     #[test]
@@ -1087,7 +1087,13 @@ mod tests {
                 route: crate::routing::bind(None, &[], "t", &mut Vec::new()),
                 inherited: false,
             });
-            refuses_unrecordable(&snap.workspaces["ws_1"], template.as_ref(), asked, Utc::now(), Unrecordable::Session)
+            refuses_unrecordable(
+                &snap.workspaces["ws_1"],
+                template.as_ref(),
+                asked,
+                Timestamp::now(),
+                Unrecordable::Session,
+            )
         };
         let ws = |extra: Value| {
             let mut audit = json!({ "mode": "on", "realtime": true, "unrecordable": "refuse" });
@@ -1114,7 +1120,7 @@ mod tests {
     fn each_kind_of_call_that_cannot_be_recorded_is_refused_where_its_own_kind_is_recorded() {
         let refuses = |audit: Value, what| {
             let snap = snapshot(json!({}), json!({}), json!({ "audit": audit }));
-            refuses_unrecordable(&snap.workspaces["ws_1"], None, None, Utc::now(), what)
+            refuses_unrecordable(&snap.workspaces["ws_1"], None, None, Timestamp::now(), what)
         };
         let realtime = json!({ "mode": "on", "realtime": true, "unrecordable": "refuse" });
         let objects = json!({ "mode": "on", "objects": true, "unrecordable": "refuse" });
@@ -1191,7 +1197,7 @@ mod tests {
         assert_eq!(r.provider_responses[0].body, r#"{"type":"message"}"#);
         assert_eq!((r.client_response.same_as.as_str(), r.client_response.body_bytes), ("provider_responses[0]", 18));
         assert!(r.audit_id.starts_with("aud_") && !r.truncated);
-        assert_eq!(r.expires_at, r.timestamp + chrono::Duration::days(14));
+        assert_eq!(r.expires_at, r.timestamp + jiff::SignedDuration::from_hours(24 * 14));
     }
 
     #[test]

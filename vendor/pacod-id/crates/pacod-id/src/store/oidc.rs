@@ -1,6 +1,6 @@
 //! Sign-in flows, authorization codes, single sign-on sessions and grants.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 
@@ -15,7 +15,7 @@ pub struct Flow {
     pub browser_hash: Vec<u8>,
     pub account_id: Option<String>,
     pub stage: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 #[derive(Debug, Clone)]
@@ -27,8 +27,8 @@ pub struct Code {
     pub pkce_challenge: String,
     pub nonce: Option<String>,
     pub scope: String,
-    pub auth_time: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub auth_time: Timestamp,
+    pub expires_at: Timestamp,
     /// Set when the code had been used already: then this take is a replay.
     pub used_before: bool,
 }
@@ -39,21 +39,21 @@ pub struct Session {
     pub account_id: String,
     pub realm: String,
     pub remember_me: bool,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub amr: Vec<String>,
     pub acr: String,
     pub ip: String,
     pub user_agent: String,
     pub device_label: String,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub last_seen_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
 }
 
 impl Session {
     pub fn is_live(&self) -> bool {
-        self.revoked_at.is_none() && self.expires_at > Utc::now()
+        self.revoked_at.is_none() && self.expires_at > Timestamp::now()
     }
 }
 
@@ -68,13 +68,13 @@ pub struct Grant {
     pub refresh_hash: Vec<u8>,
     pub previous_hash: Option<Vec<u8>>,
     pub successor_enc: Option<serde_json::Value>,
-    pub successor_until: Option<DateTime<Utc>>,
+    pub successor_until: Option<Timestamp>,
     pub act_sub: Option<String>,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub amr: Vec<String>,
-    pub idle_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub idle_expires_at: Option<Timestamp>,
+    pub expires_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
     pub legacy_clients: Option<Vec<String>>,
 }
 
@@ -131,7 +131,7 @@ pub struct NewSession<'a> {
     pub ip: &'a str,
     pub user_agent: &'a str,
     pub device_label: &'a str,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// A new grant.
@@ -145,10 +145,10 @@ pub struct NewGrant<'a> {
     pub scope: &'a str,
     pub refresh_hash: &'a [u8],
     pub act_sub: Option<&'a str>,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub amr: &'a [String],
-    pub idle_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
+    pub idle_expires_at: Option<Timestamp>,
+    pub expires_at: Timestamp,
     pub code_hash: Option<&'a [u8]>,
 }
 
@@ -165,7 +165,7 @@ impl Store {
         browser_hash: &[u8],
         stage: &str,
         account: Option<&str>,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO auth_flows (id, realm, client_id, request, browser_hash, stage, account_id, expires_at)
@@ -251,8 +251,8 @@ impl Store {
         challenge: &str,
         nonce: Option<&str>,
         scope: &str,
-        auth_time: DateTime<Utc>,
-        expires_at: DateTime<Utc>,
+        auth_time: Timestamp,
+        expires_at: Timestamp,
     ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO auth_codes (code_hash, account_id, sso_session_id, client_id, redirect_uri, pkce_challenge,
@@ -356,17 +356,18 @@ impl Store {
     }
 
     /// Revokes sessions and their grants in `tx`; returns the (sid, account) pairs revoked.
-    /// `which` is the WHERE clause on sso_sessions with $1 as its one parameter.
+    /// `which` is the WHERE clause on sso_sessions with $1 as its one parameter. It is a literal
+    /// (`&'static str`), never input, which is what makes the formatted query safe.
     async fn sessions_revoke_where(
         tx: &mut Tx,
-        which: &str,
+        which: &'static str,
         arg: &str,
         reason: &str,
     ) -> Result<Vec<(String, String)>, StoreError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE sso_sessions SET revoked_at = now(), revoked_reason = $2 WHERE {which} AND revoked_at IS NULL
              RETURNING id, account_id"
-        ))
+        )))
         .bind(arg)
         .bind(reason)
         .fetch_all(&mut **tx)
@@ -493,8 +494,8 @@ impl Store {
         id: &str,
         new_hash: &[u8],
         successor_enc: &serde_json::Value,
-        successor_until: DateTime<Utc>,
-        idle_expires_at: Option<DateTime<Utc>>,
+        successor_until: Timestamp,
+        idle_expires_at: Option<Timestamp>,
         claim_client: Option<&str>,
     ) -> Result<(), StoreError> {
         // The token before the previous one joins the spent ones: presented again, it is reuse.
@@ -574,7 +575,7 @@ pub struct Backchannel {
     pub id: i64,
     pub client_id: String,
     pub claims: serde_json::Value,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl Store {

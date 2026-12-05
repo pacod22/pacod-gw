@@ -10,7 +10,8 @@
 
 use std::str::FromStr;
 
-use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -62,15 +63,15 @@ impl Params {
             .transpose()
     }
 
-    pub fn time(&mut self, name: &str) -> Result<Option<DateTime<Utc>>, ApiError> {
+    pub fn time(&mut self, name: &str) -> Result<Option<Timestamp>, ApiError> {
         self.one(name)?.map(|value| parse_time(name, &value)).transpose()
     }
 
     /// `from` and `to`. Without `to` the range ends now; without `from` it starts 24 hours
     /// before its end.
     pub fn range(&mut self) -> Result<Range, ApiError> {
-        let to = self.time("to")?.unwrap_or_else(Utc::now);
-        let from = self.time("from")?.unwrap_or(to - Duration::hours(24));
+        let to = self.time("to")?.unwrap_or_else(Timestamp::now);
+        let from = self.time("from")?.unwrap_or(to - SignedDuration::from_hours(24));
         if from >= to {
             return Err(ApiError::invalid_parameter("from", "must be earlier than `to`"));
         }
@@ -148,17 +149,15 @@ impl Params {
 }
 
 /// RFC 3339, within the years ClickHouse's `DateTime64(9)` can hold.
-fn parse_time(name: &str, value: &str) -> Result<DateTime<Utc>, ApiError> {
-    let time = DateTime::parse_from_rfc3339(value)
-        .map_err(|_| {
-            ApiError::invalid_parameter(
-                name,
-                "expected an RFC 3339 time such as 2026-03-12T10:30:00Z \
-                 (a `+` in an offset must be sent as %2B)",
-            )
-        })?
-        .with_timezone(&Utc);
-    if !(1970..=2261).contains(&time.year()) {
+fn parse_time(name: &str, value: &str) -> Result<Timestamp, ApiError> {
+    let time = value.parse::<Timestamp>().map_err(|_| {
+        ApiError::invalid_parameter(
+            name,
+            "expected an RFC 3339 time such as 2026-03-12T10:30:00Z \
+             (a `+` in an offset must be sent as %2B)",
+        )
+    })?;
+    if !(1970..=2261).contains(&time.to_zoned(TimeZone::UTC).year()) {
         return Err(ApiError::invalid_parameter(name, "must lie between the years 1970 and 2261"));
     }
     Ok(time)
@@ -167,15 +166,15 @@ fn parse_time(name: &str, value: &str) -> Result<DateTime<Utc>, ApiError> {
 /// A half-open time range: `from <= timestamp < to`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Range {
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: Timestamp,
+    pub to: Timestamp,
 }
 
 /// A time range in which either bound may be missing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OpenRange {
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    pub from: Option<Timestamp>,
+    pub to: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -270,8 +269,8 @@ pub const AUDIT_SCOPE: FilterSpec = USAGE_SCOPE;
 /// The conditions of one query. Rendered into a `WHERE` clause with bound values.
 #[derive(Debug, Clone, Default)]
 pub struct Filters {
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
+    from: Option<Timestamp>,
+    to: Option<Timestamp>,
     /// Column and the values it may have.
     equals: Vec<(&'static str, Vec<String>)>,
     /// Tag key and the values it may have.
@@ -341,7 +340,7 @@ impl Filters {
     }
 
     /// The time range of the filters.
-    pub fn bounds(&self) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+    pub fn bounds(&self) -> (Option<Timestamp>, Option<Timestamp>) {
         (self.from, self.to)
     }
 
@@ -436,20 +435,20 @@ impl Bucket {
     }
 
     /// The start of the bucket that contains `time`. Matches [`sql`](Self::sql).
-    pub fn start_of(self, time: DateTime<Utc>) -> DateTime<Utc> {
-        let date = time.date_naive();
-        let midnight = |date: chrono::NaiveDate| Utc.from_utc_datetime(&date.and_time(chrono::NaiveTime::MIN));
+    pub fn start_of(self, time: Timestamp) -> Timestamp {
+        let date = time.to_zoned(TimeZone::UTC).date();
+        let midnight = |date: jiff::civil::Date| date.to_zoned(TimeZone::UTC).map_or(time, |z| z.timestamp());
         match self {
             Self::Hour => {
-                let seconds = time.timestamp();
-                Utc.timestamp_opt(seconds - seconds.rem_euclid(3600), 0).single().unwrap_or(time)
+                let seconds = time.as_second();
+                Timestamp::from_second(seconds - seconds.rem_euclid(3600)).unwrap_or(time)
             }
             Self::Day => midnight(date),
             Self::Week => {
-                let since_monday = i64::from(date.weekday().num_days_from_monday());
-                midnight(date - Duration::days(since_monday))
+                let since_monday = i64::from(date.weekday().to_monday_zero_offset());
+                midnight(date.checked_sub(SignedDuration::from_hours(24 * since_monday)).unwrap_or(date))
             }
-            Self::Month => midnight(date.with_day(1).unwrap_or(date)),
+            Self::Month => midnight(date.first_of_month()),
         }
     }
 }
@@ -545,8 +544,8 @@ impl Cursor {
         Ok(Some(Self { nanos, id: id.to_owned() }))
     }
 
-    pub fn encode(timestamp: DateTime<Utc>, id: &str) -> String {
-        format!("{}:{id}", timestamp.timestamp_nanos_opt().unwrap_or(i64::MAX))
+    pub fn encode(timestamp: Timestamp, id: &str) -> String {
+        format!("{}:{id}", i64::try_from(timestamp.as_nanosecond()).unwrap_or(i64::MAX))
     }
 
     /// `(timestamp, <id_column>) < (cursor)` for a table whose id is a UUID.
@@ -574,8 +573,8 @@ impl Cursor {
 mod tests {
     use super::*;
 
-    fn time(value: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(value).expect("valid time").with_timezone(&Utc)
+    fn time(value: &str) -> Timestamp {
+        value.parse().expect("valid time")
     }
 
     #[test]
@@ -597,8 +596,8 @@ mod tests {
     fn the_range_defaults_to_the_last_24_hours() {
         let mut params = Params::parse(None);
         let range = params.range().expect("range");
-        assert_eq!(range.to - range.from, Duration::hours(24));
-        assert!((Utc::now() - range.to) < Duration::seconds(5));
+        assert_eq!(range.to.duration_since(range.from), SignedDuration::from_hours(24));
+        assert!(Timestamp::now().duration_since(range.to) < SignedDuration::from_secs(5));
 
         let mut params = Params::parse(Some("to=2026-03-12T10:30:00Z"));
         let range = params.range().expect("range");
@@ -709,7 +708,7 @@ mod tests {
         let query = format!("cursor={encoded}");
         let mut params = Params::parse(Some(&query));
         let cursor = Cursor::take(&mut params).expect("ok").expect("present");
-        assert_eq!(cursor.nanos, at.timestamp_nanos_opt().expect("in range"));
+        assert_eq!(cursor.nanos, i64::try_from(at.as_nanosecond()).expect("in range"));
         assert_eq!(cursor.id, "0199a8c0-0000-7000-8000-000000000001");
 
         let mut binds = Binds::new();

@@ -78,3 +78,21 @@ fn the_json_schema_is_the_types_as_they_are() {
         "tests/fixtures/v1/schema.json is out of date: UPDATE_SCHEMA=1 cargo test -p pacod-gw-bench-report"
     );
 }
+
+/// Reports made before the gateway and pacod-benchmark moved from chrono to jiff wrote
+/// `created_at` with the fraction in groups of three digits and, from `to_rfc3339`, `+00:00`.
+/// Such a report reads as the same instant and writes back as RFC 3339 with `Z` and the
+/// fraction's trailing zeros trimmed, which reads into the same report again.
+#[test]
+fn a_report_with_the_old_timestamp_text_reads_and_writes_back() {
+    let old = parse(&bytes("chrono-timestamp.json")).unwrap();
+    assert_eq!(old.created_at, "2026-10-27T10:00:00.12Z".parse::<jiff::Timestamp>().unwrap());
+    let written = serde_json::to_value(&old).unwrap();
+    assert_eq!(written["created_at"], "2026-10-27T10:00:00.12Z");
+    let again: Report = serde_json::from_value(written).unwrap();
+    assert_eq!(again, old);
+    // Whole seconds are written as before.
+    let minimal = parse(&bytes("minimal.json")).unwrap();
+    assert_eq!(serde_json::to_value(&minimal).unwrap()["created_at"], "2026-10-27T10:00:00Z");
+    assert_eq!(parse(&bytes("external-third-party.json")).unwrap().created_at.to_string(), "2026-10-27T10:00:00Z");
+}

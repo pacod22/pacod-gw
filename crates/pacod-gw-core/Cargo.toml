@@ -43,8 +43,6 @@ argon2.workspace = true
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
-chrono.workspace = true
-chrono-tz.workspace = true
 clap.workspace = true
 crc32fast.workspace = true
 fastrand.workspace = true
@@ -54,6 +52,7 @@ http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
+jiff.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
 memchr.workspace = true
@@ -75,6 +74,7 @@ serde_ignored.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 tokio-util.workspace = true
@@ -87,7 +87,8 @@ tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-cron = "0.17.0"
+# Reads the price job's cron schedule; when it next runs is computed in model/pricejob.rs.
+jiff-cron = "0.3"
 cel = { version = "0.14", default-features = false, optional = true }
 
 [dev-dependencies]

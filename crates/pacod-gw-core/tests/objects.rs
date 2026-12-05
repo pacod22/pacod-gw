@@ -215,7 +215,7 @@ async fn batch_items_are_governed_and_accounted_one_event_each() {
     let ok = batch_events.iter().find(|e| e.status == "ok").unwrap();
     assert_eq!((ok.price_variant.as_str(), ok.usage_source.as_str()), ("batch", "provider"));
     // Dated when the batch ended, but never before it was created: the mock's clock says January.
-    assert!(ok.timestamp > chrono::Utc::now() - chrono::Duration::minutes(5), "{}", ok.timestamp);
+    assert!(ok.timestamp > jiff::Timestamp::now() - jiff::SignedDuration::from_mins(5), "{}", ok.timestamp);
     let expected = (ok.usage.input_tokens as f64 * 2.0 + ok.usage.output_tokens as f64 * 10.0) / 1e6;
     assert!((ok.cost.unwrap() - expected).abs() < 1e-12, "at the batch rate: {:?}", ok.cost);
     let kinds: Vec<&str> = batch_events.iter().map(|e| e.error_type.as_str()).filter(|t| !t.is_empty()).collect();
@@ -510,7 +510,7 @@ async fn kept_batch_requests_are_read_in_bounded_groups_and_erased_per_end_user(
     use pacod_gw_core::store::objects::PendingItem;
     let (gw, _mock, _sink, fx, _) = setup().await;
     let store = gw.app.gw.objects.clone().unwrap();
-    let expires_at: chrono::DateTime<chrono::Utc> = "2099-01-01T00:00:00Z".parse().unwrap();
+    let expires_at: jiff::Timestamp = "2099-01-01T00:00:00Z".parse().unwrap();
     let item = |id: &str, end_user: &str| PendingItem {
         custom_id: id.into(),
         workspace_id: fx.ws.clone(),

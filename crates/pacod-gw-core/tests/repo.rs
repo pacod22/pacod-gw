@@ -183,7 +183,8 @@ async fn prices_have_versions_and_never_apply_backwards() {
     assert_eq!(v[0]["variants"]["batch"]["output"], 5.0);
 
     // A price announced for later does not replace the one in effect.
-    let later = (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339();
+    let later =
+        pacod_gw_logging::time_text::rfc3339(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 30));
     let (st, third) =
         gw.api("PUT", &price, Some(json!({ "currency": "USD", "input": 9.0, "effective_from": later }))).await;
     assert_eq!(st, 201, "{third}");

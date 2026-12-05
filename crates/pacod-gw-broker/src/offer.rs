@@ -406,7 +406,7 @@ fn period(p: &Price) -> Option<Value> {
             Some(json!({ "above": above, "unit": "input_tokens", "rates": r }))
         })
         .collect();
-    let mut out = json!({ "valid_from": p.effective_from.to_rfc3339(), "rates": base });
+    let mut out = json!({ "valid_from": pacod_gw_logging::time_text::rfc3339(p.effective_from), "rates": base });
     if !windows.is_empty() {
         out["windows"] = json!(windows);
     }
@@ -428,7 +428,7 @@ pub fn pricing(prices: &[Price]) -> Option<Value> {
     for p in kept.iter().filter(|p| p.currency == currency) {
         if let Some(per) = period(p) {
             // Two versions from the same instant: the later version wins.
-            by_start.insert(p.effective_from.to_rfc3339(), per);
+            by_start.insert(pacod_gw_logging::time_text::rfc3339(p.effective_from), per);
         }
     }
     if by_start.is_empty() {

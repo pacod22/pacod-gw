@@ -8,7 +8,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::EVENTS;
@@ -72,7 +72,7 @@ struct CurrencyRow {
 
 #[derive(Serialize, Deserialize)]
 struct TimeRow {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     #[serde(flatten)]
     counts: Counts,
 }
@@ -95,8 +95,8 @@ struct WorkspaceRow {
 
 #[derive(Serialize)]
 pub struct CacheReport {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     bucket: &'static str,
     totals: CacheTotals,
     /// Every bucket that has events, in time order.

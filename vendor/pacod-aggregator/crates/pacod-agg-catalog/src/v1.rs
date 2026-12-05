@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// The value of `schema` in a catalogue of version 1.
@@ -15,7 +15,7 @@ pub struct Catalog {
     /// `pacod.catalog/v1`: the major version, which a reader checks before anything else.
     pub schema: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub generated_at: Option<DateTime<Utc>>,
+    pub generated_at: Option<Timestamp>,
     #[serde(default)]
     pub source: Source,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -79,7 +79,7 @@ pub struct Vendor {
     #[serde(default)]
     pub complete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
 }
 
 /// One model of one vendor.
@@ -114,17 +114,17 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ModelStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deprecated_at: Option<DateTime<Utc>>,
+    pub deprecated_at: Option<Timestamp>,
     /// When the vendor stops serving it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sunset_at: Option<DateTime<Utc>>,
+    pub sunset_at: Option<Timestamp>,
     /// The `api_id` of the model that replaces it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_seen_at: Option<DateTime<Utc>>,
+    pub first_seen_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_seen_at: Option<DateTime<Utc>>,
+    pub last_seen_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Properties::is_empty")]
     pub properties: Properties,
     /// Request parameters by name (`temperature`, `top_p`, `tool_choice`, …).
@@ -281,13 +281,13 @@ pub struct Price {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<Window>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effective_from: Option<DateTime<Utc>>,
+    pub effective_from: Option<Timestamp>,
     /// When the price last changed at the source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed_at: Option<DateTime<Utc>>,
+    pub changed_at: Option<Timestamp>,
     /// When the source last confirmed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<Evidence>,
 }
@@ -439,7 +439,7 @@ pub struct Evidence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetched_at: Option<DateTime<Utc>>,
+    pub fetched_at: Option<Timestamp>,
 }
 
 /// Where one value came from.
@@ -450,7 +450,7 @@ pub struct Provenance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
 }
 
 impl Catalog {

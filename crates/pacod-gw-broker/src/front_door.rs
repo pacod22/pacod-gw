@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_broker_client::ClientReportKind;
 use serde_json::Value;
 
@@ -37,8 +37,8 @@ pub fn refused_for_limits(event: &Value) -> bool {
 
 impl Standing {
     /// Counts a call; a new day starts over.
-    pub fn count(&mut self, event: &Value, ticket: &str, now: DateTime<Utc>) {
-        let day = now.timestamp() / 86_400;
+    pub fn count(&mut self, event: &Value, ticket: &str, now: Timestamp) {
+        let day = now.as_second() / 86_400;
         if self.day != day {
             *self = Standing { day, ..Standing::default() };
         }
@@ -68,20 +68,20 @@ impl Standing {
 /// Where the bridge is in the gateway's list of ticketed calls.
 #[derive(Debug, Clone)]
 pub struct Cursor {
-    pub to: DateTime<Utc>,
+    pub to: Timestamp,
     pub seen: HashSet<String>,
 }
 
 impl Cursor {
-    pub fn new(from: DateTime<Utc>) -> Self {
+    pub fn new(from: Timestamp) -> Self {
         Self { to: from, seen: HashSet::new() }
     }
 
     /// The calls of a batch (newest first) not taken before, oldest first.
     pub fn take(&mut self, events: Vec<Value>) -> Vec<Value> {
-        let mut fresh: Vec<(DateTime<Utc>, Value)> = events
+        let mut fresh: Vec<(Timestamp, Value)> = events
             .into_iter()
-            .filter_map(|e| Some((e["timestamp"].as_str()?.parse::<DateTime<Utc>>().ok()?, e)))
+            .filter_map(|e| Some((e["timestamp"].as_str()?.parse::<Timestamp>().ok()?, e)))
             .filter(|(at, e)| {
                 *at > self.to || (*at == self.to && !self.seen.contains(e["id"].as_str().unwrap_or_default()))
             })
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_client_in_good_standing_is_reported_once_a_day_and_an_abuser_once() {
-        let now: DateTime<Utc> = "2026-11-04T10:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-11-04T10:00:00Z".parse().unwrap();
         let mut s = Standing::default();
         s.count(&json!({"status": "ok"}), "tkt_a", now);
         assert_eq!(s.due(), Some(ClientReportKind::GoodStanding));
@@ -118,7 +118,7 @@ mod tests {
         }
         assert_eq!(s.due(), Some(ClientReportKind::Abuse));
         assert_eq!(s.due(), None);
-        let tomorrow = now + chrono::Duration::days(1);
+        let tomorrow = now + jiff::SignedDuration::from_hours(24);
         s.count(&json!({"status": "ok"}), "tkt_b", tomorrow);
         assert_eq!(s.due(), Some(ClientReportKind::GoodStanding), "a new day");
         assert_eq!(s.ticket, "tkt_b");

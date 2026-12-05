@@ -7,7 +7,7 @@ use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use chrono::Utc;
+use jiff::Timestamp;
 use pacod_id_authz::{Binding, Catalog, Manifest, ScopeRef, Subject};
 use pacod_id_client::{AuthError, Caller};
 
@@ -319,7 +319,7 @@ pub async fn authenticate(st: &AdminState, token: &str) -> Result<Principal, Api
         let tok = snap
             .admin_tokens
             .get(&hmac)
-            .filter(|t| t.doc.status == Status::Active && t.doc.expires_at.is_none_or(|e| Utc::now() < e))
+            .filter(|t| t.doc.status == Status::Active && t.doc.expires_at.is_none_or(|e| Timestamp::now() < e))
             .ok_or_else(denied)?;
         return Ok(Principal::new(
             tok.id.clone(),

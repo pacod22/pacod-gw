@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::{ToolCallRecord, UsageEvent};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -24,8 +24,8 @@ const NEXT_CURSOR_HEADER: &str = "x-next-cursor";
 
 #[derive(Serialize)]
 struct RequestPage {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     limit: u64,
     requests: Vec<UsageEvent>,
     /// Pass as `cursor` to get the next page; `null` on the last page.
@@ -130,8 +130,8 @@ struct TraceTotals {
     /// Sum of the gateway delay of every call of the trace.
     gateway_delay_ms: f64,
     /// Time stamp of the first and of the last call, of a model or of a tool.
-    first_request_at: DateTime<Utc>,
-    last_request_at: DateTime<Utc>,
+    first_request_at: Timestamp,
+    last_request_at: Timestamp,
 }
 
 #[derive(Serialize)]

@@ -12,6 +12,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration as StdDuration, Instant};
 
+use crate::clock::Timestamp;
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -19,7 +20,6 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use chrono::Utc;
 use pacod_id_jose::{Alg, JwkSet, Verifier};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -209,7 +209,7 @@ async fn check_id_token(st: &Shared, realm: &Realm, up: &Upstream, token: &str, 
     let keys = st.upstreams.keys(realm, &header.kid).await?;
     let v = keys.verify(token, &[Alg::RS256])?;
     let c = &v.claims;
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().unix();
     // Google writes its issuer with and without the scheme.
     let iss_ok = c["iss"] == up.issuer.as_str()
         || (up.issuer == "https://accounts.google.com" && c["iss"] == "accounts.google.com");
@@ -510,8 +510,8 @@ async fn connections(State(st): State<Shared>, headers: HeaderMap) -> ApiResult<
         .map(|r| -> Result<Value, sqlx::Error> {
             Ok(json!({
                 "email": r.try_get::<String, _>("email_at_link")?,
-                "linked_at": r.try_get::<chrono::DateTime<Utc>, _>("created_at")?,
-                "last_used_at": r.try_get::<Option<chrono::DateTime<Utc>>, _>("last_used_at")?,
+                "linked_at": r.try_get::<Timestamp, _>("created_at")?,
+                "last_used_at": r.try_get::<Option<Timestamp>, _>("last_used_at")?,
             }))
         })
         .transpose()?;

@@ -182,7 +182,7 @@ async fn a_value_full_of_sql_characters_is_matched_literally() {
     let mut events = Vec::new();
     for (number, end_user) in [(1u128, odd_user), (2, "plain"), (3, "o'brien")] {
         let mut event = UsageEvent::new(Uuid::from_u128(number), "i-1");
-        event.timestamp = at("2026-03-12T10:00:00Z") + chrono::Duration::seconds(number as i64);
+        event.timestamp = at("2026-03-12T10:00:00Z") + jiff::SignedDuration::from_secs(number as i64);
         event.organisation_id = "org-a".into();
         event.workspace_id = "ws-1".into();
         event.key_id = "key-1".into();

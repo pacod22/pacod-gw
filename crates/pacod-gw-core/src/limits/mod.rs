@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::Usage;
 use parking_lot::{Mutex, RwLock};
 use schemars::JsonSchema;
@@ -105,7 +105,7 @@ pub struct Refusal {
     pub metric: Metric,
     pub window: Window,
     pub subject_kind: LimitSubject,
-    pub resets_at: Option<DateTime<Utc>>,
+    pub resets_at: Option<Timestamp>,
     /// Seconds until the window frees up; set for per-minute limits, which are throttles.
     pub retry_after_seconds: Option<u32>,
     /// The limit counts only certain models: another model may still serve the call.
@@ -126,7 +126,7 @@ pub struct LimitState {
     pub used: f64,
     pub remaining: f64,
     /// When the window ends. Absent for lifetime limits.
-    pub resets_at: Option<DateTime<Utc>>,
+    pub resets_at: Option<Timestamp>,
 }
 
 /// Counter units per unit of the metric: spend is counted in millionths of the currency.
@@ -214,7 +214,7 @@ impl LimitEngine {
     }
 
     /// The limits that apply to a request at `now`.
-    pub fn applicable(&self, s: &Subjects<'_>, now: DateTime<Utc>) -> Vec<Applicable> {
+    pub fn applicable(&self, s: &Subjects<'_>, now: Timestamp) -> Vec<Applicable> {
         let mut out = Vec::new();
         // The workspace's and organisation's limits, then those of the key's rate class.
         for limit in s.workspace.limits.iter().chain(&s.key.class_limits) {
@@ -281,7 +281,7 @@ impl LimitEngine {
                 allowance: to_units(spec.metric, amount),
                 window_start: start,
                 window_end: end,
-                elapsed: now.timestamp() - start,
+                elapsed: now.as_second() - start,
                 request_counted: false,
             });
         }
@@ -339,7 +339,9 @@ impl LimitEngine {
             metric: spec.metric,
             window: spec.window,
             subject_kind: spec.subject,
-            resets_at: (spec.window != Window::Lifetime).then(|| Utc.timestamp_opt(a.window_end, 0).single()).flatten(),
+            resets_at: (spec.window != Window::Lifetime)
+                .then(|| jiff::Timestamp::from_second(a.window_end).ok())
+                .flatten(),
             retry_after_seconds: throttle.then(|| (60 - a.elapsed.clamp(0, 59)).max(1) as u32),
             model_specific: !spec.filter.models.is_empty(),
         })
@@ -437,7 +439,7 @@ impl LimitEngine {
     /// about a key it has not served, whose usage other gateways counted. It waits for the
     /// synchronisation, at most `max_wait`, and does not query the database itself.
     pub async fn state_fresh(&self, applicable: &[Applicable], max_wait: Duration) -> Vec<LimitState> {
-        let now = Utc::now().timestamp();
+        let now = Timestamp::now().as_second();
         let mut rounds = self.rounds.subscribe();
         let waiting: Vec<Arc<Cell>> = applicable
             .iter()
@@ -490,7 +492,7 @@ fn state_by(applicable: &[Applicable], lookup: impl Fn(&CellKey) -> u64) -> Vec<
                 used: from_units(spec.metric, used),
                 remaining: from_units(spec.metric, a.allowance.saturating_sub(used)),
                 resets_at: (spec.window != Window::Lifetime)
-                    .then(|| Utc.timestamp_opt(a.window_end, 0).single())
+                    .then(|| jiff::Timestamp::from_second(a.window_end).ok())
                     .flatten(),
             }
         })
@@ -501,13 +503,13 @@ impl LimitEngine {
     /// The state of every limit of the key's workspace and of its rate class, as it stands for
     /// this key and end user. Filters are ignored: a limit that counts only some calls is
     /// still shown.
-    pub fn states_for(&self, ws: &WorkspaceRt, key: &KeyRt, end_user: &str, now: DateTime<Utc>) -> Vec<LimitState> {
+    pub fn states_for(&self, ws: &WorkspaceRt, key: &KeyRt, end_user: &str, now: Timestamp) -> Vec<LimitState> {
         self.state(&self.applicable_for(ws, key, end_user, now))
     }
 
     /// Every limit of the key's workspace and of its rate class, as it applies to this key and
     /// end user; see [`states_for`](Self::states_for).
-    pub fn applicable_for(&self, ws: &WorkspaceRt, key: &KeyRt, end_user: &str, now: DateTime<Utc>) -> Vec<Applicable> {
+    pub fn applicable_for(&self, ws: &WorkspaceRt, key: &KeyRt, end_user: &str, now: Timestamp) -> Vec<Applicable> {
         let no_tags = std::collections::BTreeMap::new();
         let mut all = Vec::new();
         for limit in ws.limits.iter().chain(&key.class_limits) {
@@ -531,12 +533,12 @@ impl LimitEngine {
 
     /// The state of the limits that count the whole workspace or its whole organisation.
     /// These need no key and no end user, so they can be watched from outside a request.
-    pub fn scope_states(&self, ws: &WorkspaceRt, now: DateTime<Utc>) -> Vec<LimitState> {
+    pub fn scope_states(&self, ws: &WorkspaceRt, now: Timestamp) -> Vec<LimitState> {
         self.state(&Self::scope_applicable(ws, now))
     }
 
     /// The limits [`scope_states`](Self::scope_states) reports on.
-    pub fn scope_applicable(ws: &WorkspaceRt, now: DateTime<Utc>) -> Vec<Applicable> {
+    pub fn scope_applicable(ws: &WorkspaceRt, now: Timestamp) -> Vec<Applicable> {
         ws.limits
             .iter()
             .filter_map(|limit| {
@@ -553,7 +555,7 @@ impl LimitEngine {
                     allowance: to_units(spec.metric, spec.amount),
                     window_start: start,
                     window_end: end,
-                    elapsed: now.timestamp() - start,
+                    elapsed: now.as_second() - start,
                     request_counted: false,
                 })
             })
@@ -584,8 +586,8 @@ mod tests {
             name: None,
             doc,
             version: 1,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 
@@ -618,7 +620,7 @@ mod tests {
             Self { snap, end_user: "u1", model: "m", template: "", tags: BTreeMap::new() }
         }
 
-        fn applicable(&self, e: &LimitEngine, now: DateTime<Utc>) -> Vec<Applicable> {
+        fn applicable(&self, e: &LimitEngine, now: Timestamp) -> Vec<Applicable> {
             let ws = &self.snap.workspaces["ws_1"];
             let key = self.snap.keys.values().next().unwrap();
             e.applicable(
@@ -639,7 +641,7 @@ mod tests {
         }
     }
 
-    fn at(s: &str) -> DateTime<Utc> {
+    fn at(s: &str) -> Timestamp {
         s.parse().unwrap()
     }
 
@@ -655,7 +657,7 @@ mod tests {
         )]);
         let e = LimitEngine::local();
         let req = Req::new(&snap);
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut a = req.applicable(&e, now);
         e.admit(&mut a).unwrap();
         let key = a[0].key();
@@ -677,7 +679,7 @@ mod tests {
         assert_eq!(state[0].used, 2.0);
 
         // Once the window has ended, its counters go.
-        assert!(e.prune(now + chrono::Duration::minutes(10)) > 0);
+        assert!(e.prune(now + jiff::SignedDuration::from_mins(10)) > 0);
         assert_eq!(e.peek(&key), 0);
     }
 
@@ -921,7 +923,7 @@ mod tests {
             }),
         )]);
         let e = LimitEngine::new();
-        let r = e.admit(&mut Req::new(&snap).applicable(&e, Utc::now())).unwrap_err();
+        let r = e.admit(&mut Req::new(&snap).applicable(&e, Timestamp::now())).unwrap_err();
         assert_eq!(r.resets_at, None);
     }
 

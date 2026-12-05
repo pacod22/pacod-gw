@@ -4,7 +4,7 @@
 //! `ConnectorCredential`), serves the agent's card as approved and rewritten to itself, and
 //! keeps each workspace's tasks apart.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -71,7 +71,7 @@ pub struct AgentCardPin {
     #[serde(default)]
     pub state: PinState,
     pub approved_by: String,
-    pub approved_at: DateTime<Utc>,
+    pub approved_at: Timestamp,
 }
 
 impl Doc for AgentCardPin {

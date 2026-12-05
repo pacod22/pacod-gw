@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -151,8 +151,8 @@ pub struct SeenCardView {
     pub card: Value,
     pub hash: String,
     pub interface_url: String,
-    pub first_seen: DateTime<Utc>,
-    pub last_seen: DateTime<Utc>,
+    pub first_seen: Timestamp,
+    pub last_seen: Timestamp,
 }
 
 /// What the gateway knows of an agent's card.
@@ -233,7 +233,7 @@ pub async fn probe_agent(st: &AdminState, agent_id: &str) -> anyhow::Result<Opti
         timeout: std::time::Duration::from_millis(u64::from(rt.doc.timeout_ms.min(30_000))),
         max_bytes: MAX_CARD_BYTES,
     };
-    let now = Utc::now();
+    let now = Timestamp::now();
     let read = match hub.client.get_json(&target).await.map_err(|e| e.to_string()).and_then(card::read_card) {
         Ok(read) => read,
         Err(problem) => {
@@ -310,7 +310,7 @@ async fn approve(
         tenant: read.tenant,
         state: PinState::Approved,
         approved_by: p.id.clone(),
-        approved_at: Utc::now(),
+        approved_at: Timestamp::now(),
     };
     let mut tx = st.store.begin().await?;
     let mut audit = p.audit(Some(&owner.org), None);
@@ -344,7 +344,7 @@ pub async fn upkeep(st: &AdminState) {
         }
     };
     let snap = st.config.snapshot();
-    let due_before = Utc::now() - Duration::hours(i64::from(hours));
+    let due_before = Timestamp::now() - jiff::SignedDuration::from_hours(i64::from(hours));
     let due: Vec<String> = snap
         .organisations
         .values()

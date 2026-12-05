@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::Row;
@@ -37,9 +37,9 @@ pub struct ProviderObject {
     /// Batches: the accounted cost, in `currency` (the reporting currency).
     pub cost: Option<f64>,
     pub currency: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub settled_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub settled_at: Option<Timestamp>,
 }
 
 /// A batch item's request, kept for its audit record from the call that brought it until its
@@ -60,7 +60,7 @@ pub struct PendingItem {
     pub resolution: serde_json::Value,
     /// The end user's records were erased: the item is not recorded.
     pub erased: bool,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// The most rows, and bytes of bodies, one statement writes: a row holds two bodies of up to the
@@ -86,9 +86,9 @@ fn object_of(r: &sqlx::postgres::PgRow) -> Result<ProviderObject, sqlx::Error> {
         detail: r.try_get("detail")?,
         cost: r.try_get("cost")?,
         currency: r.try_get("currency")?,
-        created_at: r.try_get("created_at")?,
-        updated_at: r.try_get("updated_at")?,
-        settled_at: r.try_get("settled_at")?,
+        created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+        updated_at: r.try_get("updated_at").map(crate::db_time::from_pg)?,
+        settled_at: r.try_get("settled_at").map(crate::db_time::from_pg)?,
     })
 }
 
@@ -119,7 +119,8 @@ impl Store {
     }
 
     pub async fn object(&self, id: &str) -> Result<Option<ProviderObject>, StoreError> {
-        let row = sqlx::query(&format!("SELECT {COLUMNS} FROM provider_objects WHERE id = $1"))
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM provider_objects WHERE id = $1")))
             .bind(id)
             .fetch_optional(self.pool())
             .await?;
@@ -165,12 +166,13 @@ impl Store {
             ),
             (None, None) => ("AND $4::text IS NULL", "created_at DESC, id DESC"),
         };
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM provider_objects
              WHERE workspace_id = $1 AND kind = $2 AND ($5 OR status <> 'deleted') AND ($6::text IS NULL OR api = $6)
                {condition}
              ORDER BY {order} LIMIT $3"
-        ))
+        )))
         .bind(workspace_id)
         .bind(kind)
         .bind(limit)
@@ -212,12 +214,13 @@ impl Store {
     /// none asked within `min_seconds` unless the last answer said it has ended (a caller's
     /// call about it saw that): such a batch is settled without waiting.
     pub async fn batches_to_poll(&self, limit: i64, min_seconds: i64) -> Result<Vec<ProviderObject>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM provider_objects
              WHERE kind = 'batch' AND status NOT IN ('settled', 'deleted')
                AND (polled_at IS NULL OR polled_at < now() - make_interval(secs => $2) OR status IN ('ended', 'completed', 'failed', 'expired', 'cancelled'))
              ORDER BY polled_at NULLS FIRST LIMIT $1"
-        ))
+        )))
         .bind(limit)
         .bind(min_seconds as f64)
         .fetch_all(self.pool())
@@ -276,7 +279,7 @@ impl Store {
             .bind(chunk.iter().map(|i| i.sent_bytes).collect::<Vec<_>>())
             .bind(chunk.iter().map(|i| i.sent_truncated).collect::<Vec<_>>())
             .bind(chunk.iter().map(|i| i.resolution.clone()).collect::<Vec<_>>())
-            .bind(chunk.iter().map(|i| i.expires_at).collect::<Vec<_>>())
+            .bind(crate::db_time::to_pg(chunk.iter().map(|i| i.expires_at).collect::<Vec<_>>()))
             .execute(self.pool())
             .await?;
             start = end;
@@ -318,7 +321,7 @@ impl Store {
                     sent_truncated: r.try_get("sent_truncated")?,
                     resolution: r.try_get("resolution")?,
                     erased: r.try_get("erased")?,
-                    expires_at: r.try_get("expires_at")?,
+                    expires_at: r.try_get("expires_at").map(crate::db_time::from_pg)?,
                 };
                 Ok((item.custom_id.clone(), item))
             })
@@ -493,7 +496,7 @@ pub trait ObjectStore: Send + Sync {
         _workspace_id: &'a str,
         _id: &'a str,
         _items: &'a [ConversationItem],
-        _expires_at: DateTime<Utc>,
+        _expires_at: Timestamp,
     ) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(async { Ok(false) })
     }
@@ -537,7 +540,7 @@ pub trait ObjectStore: Send + Sync {
         _workspace_id: &'a str,
         _id: &'a str,
         _items: &'a [ConversationItem],
-        _expires_at: DateTime<Utc>,
+        _expires_at: Timestamp,
     ) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(async { Ok(false) })
     }
@@ -709,7 +712,7 @@ impl ObjectStore for Store {
         workspace_id: &'a str,
         id: &'a str,
         items: &'a [ConversationItem],
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(Store::conversation_add(self, workspace_id, id, items, expires_at))
     }
@@ -758,7 +761,7 @@ impl ObjectStore for Store {
         workspace_id: &'a str,
         id: &'a str,
         items: &'a [ConversationItem],
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(Store::conversation_turn(self, response, workspace_id, id, items, expires_at))
     }

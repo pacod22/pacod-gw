@@ -20,7 +20,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -243,11 +243,11 @@ async fn audit_in(
     }
 }
 
-fn time(v: &Value) -> DateTime<Utc> {
-    v.as_str().and_then(|s| s.parse().ok()).unwrap_or_else(Utc::now)
+fn time(v: &Value) -> Timestamp {
+    v.as_str().and_then(|s| s.parse().ok()).unwrap_or_else(Timestamp::now)
 }
 
-fn meta(id: &str, created: DateTime<Utc>) -> Meta {
+fn meta(id: &str, created: Timestamp) -> Meta {
     Meta { id: id.to_owned(), version: 1, created_at: created, updated_at: created }
 }
 
@@ -493,12 +493,12 @@ fn gw_role(role: &str) -> Option<RoleName> {
 }
 
 /// When a binding was made, from its id (`rb_<UUIDv7>`): the feed carries no timestamps.
-fn created_from_id(id: &str) -> DateTime<Utc> {
+fn created_from_id(id: &str) -> Timestamp {
     id.rsplit('_')
         .next()
         .and_then(|h| u64::from_str_radix(h.get(..12)?, 16).ok())
-        .and_then(|ms| DateTime::from_timestamp_millis(i64::try_from(ms).ok()?))
-        .unwrap_or_else(Utc::now)
+        .and_then(|ms| Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok())
+        .unwrap_or_else(Timestamp::now)
 }
 
 /// The gateway's bindings in the core's copy of the feed, visible to `p` as today.
@@ -700,7 +700,7 @@ async fn token_create(
 ) -> ApiResult<(StatusCode, Json<AdminTokenWithSecret>)> {
     need_platform_admin(&p)?;
     let name = check_token_name(&input.name)?;
-    if input.expires_at.is_some_and(|e| e <= Utc::now()) {
+    if input.expires_at.is_some_and(|e| e <= Timestamp::now()) {
         return Err(ApiError::invalid("expires_at must be in the future"));
     }
     if platform_accounts(&st, &p)
@@ -763,7 +763,7 @@ async fn token_replace(
     let current = token_item(&sa, &tokens_of(&st, &p, &id).await?);
     // The expiry belongs to the token, which pacod-id does not change: compared to the minute,
     // as the console shows it.
-    let minute = |t: Option<DateTime<Utc>>| t.map(|t| t.timestamp() / 60);
+    let minute = |t: Option<Timestamp>| t.map(|t| t.as_second() / 60);
     if minute(body.input.expires_at) != minute(current.data.expires_at) {
         return Err(ApiError::invalid("expires_at cannot be changed; create a new token"));
     }

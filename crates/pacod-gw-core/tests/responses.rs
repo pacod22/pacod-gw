@@ -2,8 +2,6 @@
 //! provider that serves it, translated to Anthropic and to a chat-completions endpoint.
 
 mod common;
-
-use chrono::SubsecRound;
 use common::{Fixture, IngestSink, PROVIDER_SECRET, TestGw};
 use pacod_gw_core::store::responses::{Chain, StoredResponse, Whose};
 use pacod_gw_testkit::mock::{Behavior, MockProvider};
@@ -320,7 +318,7 @@ async fn proxy_mode_on_the_shared_credential_does_not_reuse_stored_state() {
 
 /// A stored turn of the workspace `ws`, expiring in `days` (in the past when negative).
 fn turn(id: &str, ws: &str, previous: Option<&str>, end_user: &str, days: i64) -> StoredResponse {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     StoredResponse {
         id: id.into(),
         organisation_id: "org_1".into(),
@@ -335,8 +333,8 @@ fn turn(id: &str, ws: &str, previous: Option<&str>, end_user: &str, days: i64) -
         input: format!(r#"[{{"role":"user","content":"{id}"}}]"#).into_bytes(),
         response: format!(r#"{{"id":"{id}","output":[]}}"#).into_bytes(),
         // As PostgreSQL keeps times: to the microsecond.
-        created_at: now.trunc_subsecs(6),
-        expires_at: (now + chrono::Duration::days(days)).trunc_subsecs(6),
+        created_at: micros(now),
+        expires_at: micros(now + jiff::SignedDuration::from_hours(24 * days)),
     }
 }
 
@@ -653,4 +651,10 @@ async fn a_kept_response_is_read_its_input_listed_and_it_is_deleted() {
     let reads: Vec<&str> =
         events.iter().filter(|e| e.path.starts_with("/v1/responses/")).map(|e| e.path.as_str()).collect();
     assert!(reads.contains(&"/v1/responses/{id}/input_items") && reads.contains(&"/v1/responses/{id}"), "{reads:?}");
+}
+
+/// `t` truncated to microseconds, as Postgres keeps it.
+fn micros(t: jiff::Timestamp) -> jiff::Timestamp {
+    let n = t.as_nanosecond();
+    jiff::Timestamp::from_nanosecond(n - n.rem_euclid(1_000)).unwrap()
 }

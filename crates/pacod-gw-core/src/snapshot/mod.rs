@@ -9,7 +9,7 @@ mod reload;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use zeroize::Zeroizing;
 
 use crate::model::settings::ResolvedSettings;
@@ -304,7 +304,7 @@ pub struct KeyRt {
     pub organisation_id: String,
     pub doc: ApiKey,
     /// For an entry reached through the previous secret after a rotation: when it stops working.
-    pub valid_until: Option<DateTime<Utc>>,
+    pub valid_until: Option<Timestamp>,
     /// The per-minute limits of the key's rate class, counted for this key.
     pub class_limits: Vec<Arc<LimitRt>>,
     /// The concurrency cap of the key's rate class.
@@ -386,14 +386,14 @@ pub struct AnswerClears {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClearRt {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub by: String,
     pub by_kind: String,
 }
 
 impl AnswerClears {
     /// The latest clear that reaches a workspace.
-    pub fn effective(&self, organisation_id: &str, workspace_id: &str) -> Option<DateTime<Utc>> {
+    pub fn effective(&self, organisation_id: &str, workspace_id: &str) -> Option<Timestamp> {
         [self.platform.as_ref(), self.organisations.get(organisation_id), self.workspaces.get(workspace_id)]
             .into_iter()
             .flatten()
@@ -420,7 +420,7 @@ impl Snapshot {
 
     /// Looks up an API key by the HMAC of the presented secret. Honours expiry, revocation and
     /// the grace period of a rotated secret.
-    pub fn key(&self, hmac: &[u8; 32], now: DateTime<Utc>) -> Option<&Arc<KeyRt>> {
+    pub fn key(&self, hmac: &[u8; 32], now: Timestamp) -> Option<&Arc<KeyRt>> {
         let k = self.keys.get(hmac)?;
         (k.doc.usable(now) && k.valid_until.is_none_or(|t| now < t)).then_some(k)
     }
@@ -444,7 +444,7 @@ impl Snapshot {
     }
 
     /// The price that applies to a model at `at`: the newest active version already in effect.
-    pub fn price_at(&self, model_id: &str, at: DateTime<Utc>) -> Option<&Arc<Price>> {
+    pub fn price_at(&self, model_id: &str, at: Timestamp) -> Option<&Arc<Price>> {
         self.prices.get(model_id)?.iter().find(|p| p.effective_from <= at)
     }
 }

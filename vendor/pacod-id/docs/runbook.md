@@ -387,7 +387,7 @@ use the stack as the starting point and change what the end of this section list
 make compose-up      # creates the networks pacod-net and pacod-admin-net, deploy/compose/init-env.sh, then: dc up -d --build --wait
 ```
 
-The stack follows the shared pacod convention (`pacod-demo/docs/NETWORK.md`): every container
+The stack follows the shared pacod convention (`pacod-stack/docs/NETWORK.md`): every container
 joins the external network `pacod-net` and has a name that is unique across all pacod repos.
 `pacod-id` also joins `pacod-admin-net`, an internal network (no route out) for the listeners
 that only servers reach, under the alias `pacod-id-internal`; products' servers call
@@ -404,7 +404,7 @@ docker network create --internal pacod-admin-net
 
 `deploy/compose/docker-compose.yml` holds pacod-id alone; `docker-compose.standalone.yml` holds
 the development copies of the shared components it uses (`pacod-postgres`, `pacod-db-init`,
-`pacod-mailpit`) and the mock Google. The full pacod stack (`pacod-demo`) loads only the first
+`pacod-mailpit`) and the mock Google. The full pacod stack (`pacod-stack`) loads only the first
 file and runs one shared PostgreSQL, mail sink and edge for every product. `platform/` holds
 pacod-id's share of that shared configuration: its database script
 (`platform/postgres/id-db.sh`), its route on the shared Caddy (`platform/caddy/id.caddy`) and
@@ -981,7 +981,7 @@ queries of sections 13 and 14, and the log.
 
 ### Logs
 
-The log follows the shared pacod convention (`pacod-demo/docs/LOGGING.md`): one event per line
+The log follows the shared pacod convention (`pacod-stack/docs/LOGGING.md`): one event per line
 on standard output, the same keys in every product.
 
 - **Level**, `PID_LOG` (default `info,sqlx=warn`): `debug`, `info`, `warn` or `error` in any case

@@ -1,6 +1,6 @@
 //! The jobs that work on the stored data, run against a real ClickHouse.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_analytics::jobs::retention;
 use pacod_gw_events::UsageEvent;
 use serde_json::json;
@@ -34,7 +34,7 @@ async fn retention_deletes_what_each_workspace_no_longer_keeps() {
         ],
     )
     .await;
-    let now: DateTime<Utc> = "2026-10-10T09:00:00Z".parse().unwrap();
+    let now: Timestamp = "2026-10-10T09:00:00Z".parse().unwrap();
     let work = json!({
         "global_days": 30,
         "workspaces": [{ "workspace_id": "ws-short", "days": 7 }, { "workspace_id": "ws-keeps", "days": null }]
@@ -115,7 +115,7 @@ async fn rollups_answer_exactly_as_the_events_do() {
 
     let app = app_with_fixture().await;
     let before = rollup_reports(&app).await;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     rollups::run(&app.clickhouse, now).await.expect("rollups");
     let hours = app.select("SELECT count() AS n FROM rollup_built FINAL WHERE granularity = 'hour'").await;
     assert!(hours[0]["n"].as_u64().unwrap() >= 7, "the fixture's hours were built: {hours:?}");
@@ -147,13 +147,13 @@ async fn rollups_answer_exactly_as_the_events_do() {
     let expected = truth(&app).await;
     assert_ne!(json!(expected), json!(before), "the late event counts");
     assert_close(&json!(rollup_reports(&app).await), &json!(expected), "late, before the rebuild");
-    rollups::run(&app.clickhouse, chrono::Utc::now()).await.expect("rollups");
+    rollups::run(&app.clickhouse, jiff::Timestamp::now()).await.expect("rollups");
     assert_eq!(app.select("SELECT count() AS n FROM rollup_late").await[0]["n"], 0, "the mark is cleared");
     assert_close(&json!(rollup_reports(&app).await), &json!(expected), "late, after the rebuild");
 
     // A batch delivered again under another id changes nothing.
     app.store_usage("fixture-again", &fixture()).await;
     assert_close(&json!(rollup_reports(&app).await), &json!(expected), "again, before the rebuild");
-    rollups::run(&app.clickhouse, chrono::Utc::now()).await.expect("rollups");
+    rollups::run(&app.clickhouse, jiff::Timestamp::now()).await.expect("rollups");
     assert_close(&json!(rollup_reports(&app).await), &json!(expected), "again, after the rebuild");
 }

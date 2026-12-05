@@ -7,11 +7,11 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::get, routing::post};
-use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use url::Url;
@@ -175,7 +175,7 @@ pub async fn send_verification(st: &Shared, realm: &Realm, account: &Account) ->
         return Ok(());
     }
     let token = tokens::opaque();
-    let expires = Utc::now() + Duration::hours(i64::from(realm.verification_link_hours));
+    let expires = Timestamp::now() + Duration::hours(i64::from(realm.verification_link_hours));
     st.store
         .account_token_create(
             &sha256(token.as_bytes()),
@@ -319,7 +319,7 @@ async fn password_change(
     st.store.account_tokens_delete(&account.id, "reset_password").await?;
     super::logout::end_all(&st, &account.id, "password_changed").await?;
     let params = BTreeMap::from([
-        ("when".to_owned(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string()),
+        ("when".to_owned(), format!("{} UTC", Timestamp::now().to_minute())),
         ("link".to_owned(), format!("{}/forgot-password", realm.issuer)),
     ]);
     mail::enqueue(&st, Template::PasswordChanged, &realm.name, &account.email, params).await?;

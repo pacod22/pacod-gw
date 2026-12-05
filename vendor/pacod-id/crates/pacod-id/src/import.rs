@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use pacod_id_authz::{Catalog, Manifest, ScopeRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ pub const GW_FORMAT: &str = "pacod-gw-identity/1";
 #[serde(deny_unknown_fields)]
 pub struct GwExport {
     pub format: String,
-    pub exported_at: DateTime<Utc>,
+    pub exported_at: Timestamp,
     /// The gateway's configuration version the export was read at.
     pub config_version: i64,
     /// The gateway's manifest, pushed when pacod-id has none of the gateway's yet.
@@ -84,9 +84,9 @@ pub struct GwWorkspace {
 #[derive(Debug, Deserialize)]
 pub struct GwObject {
     pub id: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     #[serde(default)]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     pub doc: Value,
 }
 
@@ -104,8 +104,8 @@ pub struct GwInvitation {
     pub invited_by: String,
     #[serde(default)]
     pub emailed: bool,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// How many of a kind were created, changed, found as they are, and taken away (brought by an
@@ -203,11 +203,11 @@ const NOT_WRITES: &[&str] = &[
 /// The last import of a product, and what was written at pacod-id since.
 #[derive(Debug, Serialize)]
 pub struct Since {
-    pub imported_at: DateTime<Utc>,
+    pub imported_at: Timestamp,
     pub feed_seq: i64,
     /// The product's configuration version the import came from.
     pub source_version: i64,
-    pub exported_at: DateTime<Utc>,
+    pub exported_at: Timestamp,
     /// Identity writes since: the audit log's about the people the import brought or in its
     /// realm, and the feed's changes to the product's roles and to those people.
     pub writes: i64,
@@ -216,12 +216,12 @@ pub struct Since {
 }
 
 struct LastImport {
-    at: DateTime<Utc>,
+    at: Timestamp,
     realm: String,
     feed_seq: i64,
     audit_id: i64,
     source_version: i64,
-    exported_at: DateTime<Utc>,
+    exported_at: Timestamp,
     brought: Brought,
 }
 
@@ -282,7 +282,7 @@ pub async fn writes_since(conn: &mut PgConnection, product: &str) -> Result<Opti
     .await?;
     let mut first = Vec::new();
     for r in audited.iter().take(10) {
-        let at: DateTime<Utc> = r.try_get("at")?;
+        let at: Timestamp = r.try_get("at")?;
         first.push(format!(
             "{} {} {}",
             at.to_rfc3339(),
@@ -291,7 +291,7 @@ pub async fn writes_since(conn: &mut PgConnection, product: &str) -> Result<Opti
         ));
     }
     for r in changed.iter().take(10usize.saturating_sub(first.len())) {
-        let at: DateTime<Utc> = r.try_get("at")?;
+        let at: Timestamp = r.try_get("at")?;
         first.push(format!(
             "{} {} {}",
             at.to_rfc3339(),
@@ -708,7 +708,7 @@ async fn accounts(
         }
         // Proof of the address: `email_verified: true` written explicitly is
         // proof; left out (accounts from before confirmation existed) it is assumed; false is none.
-        let (verified_at, source): (Option<DateTime<Utc>>, &str) = match d.get("email_verified") {
+        let (verified_at, source): (Option<Timestamp>, &str) = match d.get("email_verified") {
             Some(Value::Bool(true)) => (Some(u.updated_at.unwrap_or(u.created_at)), "verified"),
             None => (Some(u.created_at), "legacy_assumed"),
             Some(_) => (None, ""),
@@ -842,7 +842,7 @@ async fn service_accounts(
             continue;
         }
         // An expiry that does not read must not become "never".
-        let expires_at: Option<DateTime<Utc>> = match &d["expires_at"] {
+        let expires_at: Option<Timestamp> = match &d["expires_at"] {
             Value::Null => None,
             v => match v.as_str().and_then(|s| s.parse().ok()) {
                 Some(at) => Some(at),

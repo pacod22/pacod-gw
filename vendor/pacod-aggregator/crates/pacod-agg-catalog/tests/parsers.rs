@@ -74,7 +74,7 @@ fn litellm_gives_the_vendors_own_entries_once_with_variants_tiers_and_off_peak_h
 
     let sonnet = model(&c, "anthropic", "claude-sonnet-4-5");
     assert_eq!(sonnet.successor.as_deref(), Some("claude-sonnet-5-5"));
-    assert_eq!(sonnet.sunset_at.map(|d| d.date_naive().to_string()).as_deref(), Some("2026-11-30"));
+    assert_eq!(sonnet.sunset_at.map(|d| d.strftime("%Y-%m-%d").to_string()).as_deref(), Some("2026-11-30"));
     let p = sonnet.price.as_ref().unwrap();
     assert_eq!((p.rates.input, p.rates.output, p.rates.cache_write_1h), (Some(3.0), Some(15.0), Some(6.0)));
     assert_eq!(p.variants["batch"].input, Some(1.5));
@@ -140,4 +140,34 @@ fn implausible_rates_are_named() {
     r.per_request = None;
     r.input = Some(-1.0);
     assert_eq!(r.implausible(), Some("input"));
+}
+
+/// A catalogue as the aggregator wrote it while its times were chrono's, which writes fractions of
+/// a second in groups of three digits (`.120`, `.123450`). jiff reads every one to the same
+/// instant; it writes them without trailing zeros (`.12`, `.12345`), which is the same RFC 3339
+/// time, and reads that back too.
+#[test]
+fn times_written_with_chrono_read_back_to_the_same_instants() {
+    use jiff::Timestamp;
+    let at = |s: &str| s.parse::<Timestamp>().unwrap();
+    let ns = |secs: i64, nanos: i32| Timestamp::new(secs, nanos).unwrap();
+    let c = parse(&fixture("catalog-v1-chrono.json"), None).unwrap();
+    let base = at("2026-12-02T11:15:23Z").as_second();
+    assert_eq!(c.generated_at, Some(ns(base, 123_456_789)));
+    assert_eq!(c.vendors[0].checked_at, Some(ns(base, 120_000_000)));
+    let m = &c.models[0];
+    assert_eq!(m.first_seen_at, Some(at("2026-09-01T03:12:00Z")));
+    assert_eq!(m.last_seen_at, Some(ns(base, 123_450_000)));
+    let p = m.price.as_ref().unwrap();
+    assert_eq!(p.effective_from, Some(at("2026-09-01T00:00:00Z")));
+    assert_eq!(p.changed_at, Some(ns(at("2026-09-01T03:12:00Z").as_second(), 500_000_000)));
+    assert_eq!(p.checked_at, Some(ns(base, 123_456_000)));
+    assert_eq!(p.evidence.as_ref().unwrap().fetched_at, Some(ns(base, 100_000_000)));
+    assert_eq!(m.provenance["price"].checked_at, Some(ns(base, 120_000_000)));
+
+    let written = serde_json::to_string(&c).unwrap();
+    for text in ["\"2026-12-02T11:15:23.12Z\"", "\"2026-12-02T11:15:23.12345Z\"", "\"2026-09-01T03:12:00Z\""] {
+        assert!(written.contains(text), "{text} in {written}");
+    }
+    assert_eq!(parse(written.as_bytes(), Some(Format::Catalog)).unwrap(), c);
 }

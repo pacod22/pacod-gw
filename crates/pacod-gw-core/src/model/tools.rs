@@ -8,7 +8,7 @@
 //! The names here are `tool_*` and `connector_*`, not `mcp_*`: `mcp` and `mcp_servers` already
 //! name Anthropic's provider-side MCP connector (`ScopeSettings::provider_tools`).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -146,7 +146,7 @@ pub struct ConnectorCredential {
     #[serde(default)]
     pub state: CredentialState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retire_at: Option<DateTime<Utc>>,
+    pub retire_at: Option<Timestamp>,
 }
 
 impl Doc for ConnectorCredential {
@@ -173,7 +173,7 @@ pub struct ToolPin {
     #[serde(default)]
     pub state: PinState,
     pub approved_by: String,
-    pub approved_at: DateTime<Utc>,
+    pub approved_at: Timestamp,
 }
 
 impl Doc for ToolPin {

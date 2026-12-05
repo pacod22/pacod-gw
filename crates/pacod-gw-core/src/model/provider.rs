@@ -1,6 +1,6 @@
 //! Providers and their credentials (concept sections 6.1 and 11.4).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_dialects::canonical::{
     DEFAULT_CACHE_WRITE_TOKENS_AT, DEFAULT_CACHED_TOKENS_AT, DEFAULT_EXTRA_PARAMS, DEFAULT_REASONING_TOKENS_AT, owned,
 };
@@ -838,7 +838,7 @@ pub struct Credential {
     #[serde(default)]
     pub state: CredentialState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retire_at: Option<DateTime<Utc>>,
+    pub retire_at: Option<Timestamp>,
 }
 
 impl Doc for Credential {
@@ -855,7 +855,7 @@ pub trait StoredSecret: Doc {
     fn scope(&self) -> &CredentialScope;
     fn state(&self) -> CredentialState;
     fn set_state(&mut self, state: CredentialState);
-    fn retire_at(&self) -> Option<DateTime<Utc>>;
+    fn retire_at(&self) -> Option<Timestamp>;
 }
 
 /// Both kinds of credential have the same fields under the same names.
@@ -877,7 +877,7 @@ macro_rules! stored_secret {
             fn set_state(&mut self, state: CredentialState) {
                 self.state = state;
             }
-            fn retire_at(&self) -> Option<DateTime<Utc>> {
+            fn retire_at(&self) -> Option<Timestamp> {
                 self.retire_at
             }
         }

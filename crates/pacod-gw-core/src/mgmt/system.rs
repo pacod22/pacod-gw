@@ -37,7 +37,7 @@ pub struct SystemStatus {
     pub software_version: String,
     pub instance_id: String,
     pub role: String,
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    pub started_at: jiff::Timestamp,
     /// The configuration version this instance has applied.
     pub config_version: i64,
     /// The newest configuration version in the database.
@@ -265,7 +265,7 @@ async fn put_settings(
                 "holiday_calendars: \"{name}\" is not a calendar name (lower-case letters, digits, - and _)"
             )));
         }
-        if calendar.time_zone.parse::<chrono_tz::Tz>().is_err() {
+        if !crate::tz::is_valid(&calendar.time_zone) {
             return Err(ApiError::invalid(format!(
                 "holiday_calendars.{name}: \"{}\" is not an IANA time zone such as Asia/Shanghai",
                 calendar.time_zone

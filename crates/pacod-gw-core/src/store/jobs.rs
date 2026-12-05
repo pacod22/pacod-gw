@@ -1,6 +1,6 @@
 //! Leases and runs of the batch jobs the analytics service executes (concept section 13.3).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::Row as _;
 
@@ -10,8 +10,8 @@ use super::{Store, StoreError};
 #[derive(Debug, Clone, Default)]
 pub struct JobState {
     pub holder: String,
-    pub lease_until: Option<DateTime<Utc>>,
-    pub last_started_at: Option<DateTime<Utc>>,
+    pub lease_until: Option<Timestamp>,
+    pub last_started_at: Option<Timestamp>,
     pub run_requested: bool,
     /// The models a pending request names; `None` asks for every model.
     pub run_models: Option<Vec<String>>,
@@ -27,8 +27,8 @@ pub struct JobRun {
     /// `import`, `file` (the models file was read) or `upload`. Runs of earlier releases also
     /// show `page` and `retry`.
     pub trigger: String,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub finished_at: Option<Timestamp>,
     /// Absent while the run is in progress.
     pub ok: Option<bool>,
     pub message: String,
@@ -44,8 +44,8 @@ fn run_of(r: &sqlx::postgres::PgRow) -> Result<JobRun, sqlx::Error> {
         id: r.try_get("id")?,
         job: r.try_get("job")?,
         trigger: r.try_get("trigger")?,
-        started_at: r.try_get("started_at")?,
-        finished_at: r.try_get("finished_at")?,
+        started_at: r.try_get("started_at").map(crate::db_time::from_pg)?,
+        finished_at: r.try_get("finished_at").map(crate::db_time::from_pg)?,
         ok: r.try_get("ok")?,
         message: r.try_get("message")?,
         result: r.try_get("result")?,
@@ -66,8 +66,8 @@ impl Store {
             None => JobState::default(),
             Some(r) => JobState {
                 holder: r.try_get("holder")?,
-                lease_until: r.try_get("lease_until")?,
-                last_started_at: r.try_get("last_started_at")?,
+                lease_until: r.try_get("lease_until").map(crate::db_time::from_pg)?,
+                last_started_at: r.try_get("last_started_at").map(crate::db_time::from_pg)?,
                 run_requested: r.try_get("run_requested")?,
                 run_models: r.try_get("run_models")?,
                 current_run: r.try_get("current_run")?,
@@ -219,13 +219,17 @@ impl Store {
     }
 
     /// The last finished run of a job.
-    pub async fn job_last_succeeded(&self, name: &str) -> Result<Option<DateTime<Utc>>, StoreError> {
+    pub async fn job_last_succeeded(&self, name: &str) -> Result<Option<Timestamp>, StoreError> {
         // A run that was skipped read nothing, so it is no success: counted as one, it would keep
         // the alert on a sync that has stopped from ever firing.
-        Ok(sqlx::query_scalar("SELECT max(finished_at) FROM job_runs WHERE job = $1 AND ok AND NOT result ? 'skipped'")
+        Ok(crate::db_time::from_pg(
+            sqlx::query_scalar(
+                "SELECT max(finished_at) FROM job_runs WHERE job = $1 AND ok AND NOT result ? 'skipped'",
+            )
             .bind(name)
             .fetch_one(self.pool())
-            .await?)
+            .await?,
+        ))
     }
 
     pub async fn job_last_finished(&self, name: &str) -> Result<Option<JobRun>, StoreError> {

@@ -1,7 +1,7 @@
 //! What moving the gateway's people to pacod-id reads and writes here
 //! (`crate::identity_migration`).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use sqlx::Row as _;
 
 use super::{Row, Store, StoreError};
@@ -24,8 +24,8 @@ pub struct InvitationRow {
     pub workspace_id: Option<String>,
     pub invited_by: String,
     pub emailed: bool,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// The kinds of configuration documents that are people, tokens and roles.
@@ -38,7 +38,8 @@ impl Store {
         let config_version: i64 = sqlx::query_scalar("SELECT version FROM config_head").fetch_one(&mut *tx).await?;
         let kinds: Vec<String> = kinds.iter().map(|k| (*k).to_owned()).collect();
         let objects =
-            sqlx::query(&format!("SELECT {} FROM config_objects WHERE kind = ANY($1) ORDER BY id", super::COLUMNS))
+            // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {} FROM config_objects WHERE kind = ANY($1) ORDER BY id", super::COLUMNS)))
                 .bind(&kinds)
                 .fetch_all(&mut *tx)
                 .await?
@@ -59,8 +60,8 @@ impl Store {
                     workspace_id: r.try_get("workspace_id")?,
                     invited_by: r.try_get("invited_by")?,
                     emailed: r.try_get("emailed")?,
-                    created_at: r.try_get("created_at")?,
-                    expires_at: r.try_get("expires_at")?,
+                    created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+                    expires_at: r.try_get("expires_at").map(crate::db_time::from_pg)?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
@@ -69,8 +70,11 @@ impl Store {
     }
 
     /// When `identity finalize` ran, if it did.
-    pub async fn identity_finalized(&self) -> Result<Option<DateTime<Utc>>, StoreError> {
-        Ok(sqlx::query_scalar("SELECT finalized_at FROM identity_state").fetch_optional(&self.pool).await?)
+    pub async fn identity_finalized(&self) -> Result<Option<Timestamp>, StoreError> {
+        Ok(sqlx::query_scalar("SELECT finalized_at FROM identity_state")
+            .fetch_optional(&self.pool)
+            .await?
+            .map(crate::db_time::from_pg))
     }
 
     /// People, tokens and roles created, changed or deleted here by someone after configuration
@@ -79,7 +83,7 @@ impl Store {
     /// gateway took away (a leaked token, a former admin's role). Deletions the system made
     /// itself do not count: an organisation's roles going with it (pacod-id removes them too),
     /// an account pacod-id deleted.
-    pub async fn identity_written_after(&self, after: i64, since: DateTime<Utc>) -> Result<Vec<String>, StoreError> {
+    pub async fn identity_written_after(&self, after: i64, since: Timestamp) -> Result<Vec<String>, StoreError> {
         let kinds: Vec<String> = IDENTITY_KINDS.iter().map(|k| (*k).to_owned()).collect();
         let mut out: Vec<String> = sqlx::query(
             "SELECT kind, object_id, op FROM config_changes WHERE version > $1 AND kind = ANY($2) AND op <> 'delete'
@@ -115,7 +119,7 @@ impl Store {
         out.extend(deleted);
         let sent: Vec<String> =
             sqlx::query_scalar("SELECT id FROM invitations WHERE created_at > $1 ORDER BY created_at")
-                .bind(since)
+                .bind(crate::db_time::to_pg(since))
                 .fetch_all(&self.pool)
                 .await?;
         out.extend(sent.into_iter().map(|id| format!("invitation {id}")));

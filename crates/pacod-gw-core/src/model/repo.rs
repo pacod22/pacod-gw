@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -1202,10 +1202,10 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deprecated_at: Option<DateTime<Utc>>,
+    pub deprecated_at: Option<Timestamp>,
     /// When the model is to be retired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sunset_at: Option<DateTime<Utc>>,
+    pub sunset_at: Option<Timestamp>,
     /// Retire the model by itself when `sunset_at` has passed (concept section 6.3).
     #[serde(default)]
     pub retire_at_sunset: bool,
@@ -1449,10 +1449,10 @@ impl PriceWindow {
             .collect()
     }
 
-    fn covers(&self, at: DateTime<Utc>) -> bool {
-        use chrono::{Datelike, Timelike};
-        let day = at.weekday().number_from_monday() as u8;
-        let minute = at.hour() * 60 + at.minute();
+    fn covers(&self, at: Timestamp) -> bool {
+        let at = at.to_zoned(jiff::tz::TimeZone::UTC);
+        let day = at.weekday().to_monday_one_offset() as u8;
+        let minute = at.hour() as u32 * 60 + at.minute() as u32;
         self.weekdays.contains(&day) && self.spans().is_some_and(|s| s.iter().any(|(a, b)| (*a..*b).contains(&minute)))
     }
 }
@@ -1475,7 +1475,7 @@ pub struct Price {
     /// Hours in which a variant applies by the clock.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<PriceWindow>,
-    pub effective_from: DateTime<Utc>,
+    pub effective_from: Timestamp,
     #[serde(default)]
     pub source: PriceSource,
     #[serde(default)]
@@ -1487,7 +1487,7 @@ pub struct Price {
     pub evidence_text: String,
     /// When a source last stated the same figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirmed_at: Option<DateTime<Utc>>,
+    pub confirmed_at: Option<Timestamp>,
     /// Set by an administrator, for a rate the provider's pages do not show (a negotiated one):
     /// the sync of model data and imports leave the model's price alone while a version in effect
     /// is pinned.
@@ -1497,7 +1497,7 @@ pub struct Price {
 
 impl Price {
     /// The variant the clock selects at `at`, if a window covers it.
-    pub fn window_variant(&self, at: DateTime<Utc>, holidays: Option<&super::HolidayDates>) -> Option<&str> {
+    pub fn window_variant(&self, at: Timestamp, holidays: Option<&super::HolidayDates>) -> Option<&str> {
         if let Some(w) = self.windows.iter().find(|w| w.covers(at)) {
             return Some(&w.variant);
         }
@@ -1511,7 +1511,7 @@ impl Price {
     /// When the figures were last known to be right: taken into effect, or found unchanged by
     /// a source. The stale threshold counts from here (concept section 13.3): a
     /// price that is checked every day is not stale, however long it has stood.
-    pub fn checked_at(&self) -> DateTime<Utc> {
+    pub fn checked_at(&self) -> Timestamp {
         self.confirmed_at.map_or(self.effective_from, |c| c.max(self.effective_from))
     }
 }

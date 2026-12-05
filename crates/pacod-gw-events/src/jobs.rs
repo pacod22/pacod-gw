@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// The price job of earlier releases, run by the analytics service.
@@ -138,14 +138,14 @@ pub struct PriceCandidate {
     /// catalogue). An unchanged price is confirmed as of then, not as of the fetch, so that a
     /// source that stopped looking does not keep it fresh. Absent from older messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub checked_at: Option<jiff::Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobResult {
     pub run_id: String,
     pub job: String,
-    pub finished_at: DateTime<Utc>,
+    pub finished_at: Timestamp,
     pub ok: bool,
     #[serde(default)]
     pub message: String,

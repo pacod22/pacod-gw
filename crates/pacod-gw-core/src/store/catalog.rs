@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use sqlx::Row;
 
@@ -114,7 +114,7 @@ impl Store {
         &self,
         provider_id: &str,
         source: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> Result<u64, StoreError> {
         Ok(sqlx::query(
             "UPDATE discovery_proposals SET status = 'resolved'
@@ -122,7 +122,7 @@ impl Store {
         )
         .bind(provider_id)
         .bind(source)
-        .bind(since)
+        .bind(crate::db_time::to_pg(since))
         .execute(self.pool())
         .await?
         .rows_affected())

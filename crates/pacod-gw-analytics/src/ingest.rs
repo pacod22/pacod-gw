@@ -65,7 +65,7 @@ async fn usage(
     };
     let reply = store(&state, USAGE_TABLE, &headers, body, to_row, None).await?;
     let hours = hours.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-    crate::jobs::rollups::mark_late(state.clickhouse(), &hours, chrono::Utc::now()).await.map_err(|error| {
+    crate::jobs::rollups::mark_late(state.clickhouse(), &hours, jiff::Timestamp::now()).await.map_err(|error| {
         tracing::error!(error = %error, "late hours could not be marked for the rollups");
         ApiError::storage_unavailable()
     })?;

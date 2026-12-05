@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
@@ -97,7 +97,7 @@ pub struct InstallView {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ClearView {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The principal's id.
     pub by: String,
     pub by_kind: String,
@@ -154,13 +154,13 @@ pub struct ClearTimes {
     pub organisation: Option<ClearView>,
     pub platform: Option<ClearView>,
     /// The latest of them: answers asked for before it are misses.
-    pub effective: Option<DateTime<Utc>>,
+    pub effective: Option<Timestamp>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ClearResult {
     pub scope: String,
-    pub cleared_at: DateTime<Utc>,
+    pub cleared_at: Timestamp,
     pub config_version: Option<i64>,
     /// How the space is freed: `started` here for the store every instance shares,
     /// `per_instance` by each gateway for its own memory, `not_available` when the gateways
@@ -600,7 +600,7 @@ async fn clear(st: &AdminState, p: &Principal, scope: Scope<'_>) -> ApiResult<Js
     let mut audit = p.audit(org, ws);
     audit.action = "clear".into();
     let mut tx = st.store.begin().await?;
-    let mut cleared_at = Utc::now();
+    let mut cleared_at = Timestamp::now();
     let existing = tx.get_kind(ResponseCacheClear::KIND, &id).await?;
     let doc = |at| ResponseCacheClear { cleared_at: at, by: p.id.clone(), by_kind: p.kind.as_str().to_owned() };
     match existing {

@@ -1,12 +1,12 @@
 //! Userinfo (OIDC Core 5.3), token revocation (RFC 7009) and introspection (RFC 7662, on the
 //! internal listener, for products' services).
 
+use crate::clock::Timestamp;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::get, routing::post};
-use chrono::Utc;
 use pacod_id_jose::Alg;
 use serde_json::{Value, json};
 
@@ -130,13 +130,13 @@ async fn introspect(
             "token_id": t.token_id,
             "name": t.service_account_name,
             "organisation_id": t.organisation_id,
-            "exp": t.expires_at.map(|e| e.timestamp()),
+            "exp": t.expires_at.map(|e| e.unix()),
         })
     } else {
         match st.keys.verifier().verify(token, &[Alg::RS256, Alg::ES256]) {
             Ok(v)
                 if v.header.typ.as_deref() == Some("at+jwt")
-                    && v.claims["exp"].as_i64().is_some_and(|e| e > Utc::now().timestamp()) =>
+                    && v.claims["exp"].as_i64().is_some_and(|e| e > Timestamp::now().unix()) =>
             {
                 let c = v.claims;
                 let live = match c["pid_kind"].as_str() {

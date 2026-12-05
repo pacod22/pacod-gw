@@ -4,7 +4,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -193,7 +193,7 @@ async fn state(
         return Ok(Json(Vec::new()));
     };
     // From the stored totals: this instance may serve no traffic at all.
-    let applicable = st.limits.applicable_for(ws, key, q.end_user.as_deref().unwrap_or_default(), Utc::now());
+    let applicable = st.limits.applicable_for(ws, key, q.end_user.as_deref().unwrap_or_default(), Timestamp::now());
     Ok(Json(st.limits.stored_state(&st.store, &applicable).await?))
 }
 

@@ -134,7 +134,7 @@ impl App {
             id: boot.instance_id.clone(),
             role: boot.role.as_str().to_owned(),
             hostname,
-            started_at: chrono::Utc::now(),
+            started_at: jiff::Timestamp::now(),
             boot_id: identity.boot_id.clone(),
             home_id: identity.home_id.clone(),
             heartbeat_every_polls: boot.heartbeat_every_polls,
@@ -258,7 +258,7 @@ impl App {
             let boot_id = identity.boot_id.clone();
             let report_every = Duration::from_secs(u64::from(boot.heartbeat_every_polls.max(1)));
             let mut stop = shutdown.subscribe();
-            let started = chrono::Utc::now();
+            let started = jiff::Timestamp::now();
             tasks.push(tokio::spawn(async move {
                 // With the heartbeat: every five seconds (every second in tests).
                 let mut tick = tokio::time::interval(report_every);
@@ -293,7 +293,7 @@ impl App {
 
                     // What the alert rules watch (concept section 14.9): limits, prices, providers.
                     let snap = config.snapshot();
-                    let now = chrono::Utc::now();
+                    let now = jiff::Timestamp::now();
                     // Limits are the same for every instance, so only the management API reports
                     // them, from the stored totals; a sum over gateways would count them N times.
                     if serves_management {
@@ -330,7 +330,7 @@ impl App {
                         // alert too.
                         metrics::set_price_job_enabled(snap.price_job.enabled);
                         if let Ok(last) = store.job_last_succeeded(mgmt::catalog::JOB).await {
-                            metrics::set_catalog_sync_last_success(last.unwrap_or(started).timestamp() as f64);
+                            metrics::set_catalog_sync_last_success(last.unwrap_or(started).as_second() as f64);
                         }
                     }
                     metrics::set_price_stale_threshold(snap.price_job.stale_days);
@@ -341,7 +341,10 @@ impl App {
                     // A pinned price is not the sync's to check, so it has no age.
                     for m in snap.models.values().filter(|m| m.doc.state.callable()) {
                         if let Some(p) = snap.price_at(&m.id, now).filter(|p| !p.pinned) {
-                            metrics::set_price_age(&m.doc.name, (now - p.checked_at()).num_seconds() as f64 / 86_400.0);
+                            metrics::set_price_age(
+                                &m.doc.name,
+                                now.duration_since(p.checked_at()).as_secs() as f64 / 86_400.0,
+                            );
                         }
                     }
                     for h in live.health() {
@@ -401,7 +404,7 @@ impl App {
                 upstream: upstream.clone(),
                 gw: gw.clone(),
                 openapi: Arc::new(openapi),
-                started_at: chrono::Utc::now(),
+                started_at: jiff::Timestamp::now(),
                 feed: tokio::sync::broadcast::channel(256).0,
                 catalog: Arc::new(mgmt::catalog::SyncState::new(egress.clone()).context("the model-data client")?),
                 identity: match &boot.auth {

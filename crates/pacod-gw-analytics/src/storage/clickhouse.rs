@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use reqwest::header::HeaderMap;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -142,8 +142,9 @@ impl Binds {
 
     /// An instant, as a `DateTime64(9, 'UTC')` expression. Instants outside the range of a
     /// 64-bit nanosecond count are clamped to it.
-    pub fn timestamp(&mut self, value: DateTime<Utc>) -> String {
-        let nanos = value.timestamp_nanos_opt().unwrap_or(if value.timestamp() < 0 { i64::MIN } else { i64::MAX });
+    pub fn timestamp(&mut self, value: Timestamp) -> String {
+        let nanos =
+            i64::try_from(value.as_nanosecond()).unwrap_or(if value.as_second() < 0 { i64::MIN } else { i64::MAX });
         format!("fromUnixTimestamp64Nano({}, 'UTC')", self.int64(nanos))
     }
 
@@ -354,8 +355,7 @@ mod tests {
     #[test]
     fn instants_are_bound_as_nanoseconds() {
         let mut binds = Binds::new();
-        let instant =
-            DateTime::parse_from_rfc3339("2026-03-12T10:30:00.000000001Z").expect("valid").with_timezone(&Utc);
+        let instant: Timestamp = "2026-03-12T10:30:00.000000001Z".parse().expect("valid");
         assert_eq!(binds.timestamp(instant), "fromUnixTimestamp64Nano({p0:Int64}, 'UTC')");
         assert_eq!(binds.as_pairs()[0].1, "1773311400000000001");
     }

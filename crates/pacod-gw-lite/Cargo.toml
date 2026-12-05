@@ -24,7 +24,7 @@ pacod-gw-plugin-intent.workspace = true
 
 anyhow.workspace = true
 axum.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 hex.workspace = true

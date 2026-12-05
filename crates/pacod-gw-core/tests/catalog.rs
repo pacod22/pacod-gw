@@ -448,7 +448,7 @@ async fn a_second_identical_sync_writes_nothing() {
 
 #[tokio::test]
 async fn a_price_a_source_repeats_is_confirmed_as_of_the_sources_own_date() {
-    use chrono::{Duration as Days, Utc};
+    use jiff::{SignedDuration, Timestamp};
     let s = sources().await;
     let db = fresh_database().await;
     let start = || {
@@ -463,7 +463,8 @@ async fn a_price_a_source_repeats_is_confirmed_as_of_the_sources_own_date() {
     let gw = start().await;
     let p = provider(&gw).await;
     let a = gw.draft_model(&p, "openai/gpt-a", "gpt-a", json!({})).await;
-    let days_ago = |n: i64| (Utc::now() - Days::days(n)).to_rfc3339();
+    let ago = |n: i64| Timestamp::now() - SignedDuration::from_hours(24 * n);
+    let days_ago = |n: i64| pacod_gw_logging::time_text::rfc3339(ago(n));
     let body = json!({ "currency": "USD", "input": 2.0, "output": 10.0 });
     let (st, v) = gw.api("PUT", &format!("/models/{a}/price"), Some(body)).await;
     assert_eq!(st, 201, "{v}");
@@ -493,8 +494,8 @@ async fn a_price_a_source_repeats_is_confirmed_as_of_the_sources_own_date() {
     let run = sync(&gw).await;
     assert_eq!(outcome(&run, "openai/gpt-a")["outcome"], "unchanged", "{run}");
     let first = confirmed().await;
-    let at: chrono::DateTime<Utc> = serde_json::from_value(first.clone()).expect("confirmed");
-    assert!((at - (Utc::now() - Days::days(60))).num_minutes().abs() < 5, "{first}");
+    let at: jiff::Timestamp = serde_json::from_value(first.clone()).expect("confirmed");
+    assert!(at.duration_since(ago(60)).as_mins().abs() < 5, "{first}");
 
     // An older reading does not move it back; a newer one moves it on.
     *s.catalog.lock().unwrap() = dated(70);
@@ -502,8 +503,8 @@ async fn a_price_a_source_repeats_is_confirmed_as_of_the_sources_own_date() {
     assert_eq!(confirmed().await, first);
     *s.catalog.lock().unwrap() = dated(1);
     sync(&gw).await;
-    let at: chrono::DateTime<Utc> = serde_json::from_value(confirmed().await).unwrap();
-    assert!((at - (Utc::now() - Days::days(1))).num_minutes().abs() < 5, "{at}");
+    let at: jiff::Timestamp = serde_json::from_value(confirmed().await).unwrap();
+    assert!(at.duration_since(ago(1)).as_mins().abs() < 5, "{at}");
 }
 
 #[tokio::test]

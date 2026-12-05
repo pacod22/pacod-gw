@@ -11,6 +11,7 @@ pub mod cluster;
 pub mod cost;
 pub mod crypto;
 pub mod dataplane;
+pub mod db_time;
 pub mod extract;
 pub mod identity;
 pub mod identity_migration;
@@ -30,6 +31,7 @@ pub mod spool;
 pub mod store;
 pub mod telemetry;
 pub mod tools;
+pub mod tz;
 pub mod upstream;
 
 /// Server-sent event framing lives with the dialect translators, which need it too.

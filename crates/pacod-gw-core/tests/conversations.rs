@@ -261,7 +261,7 @@ async fn a_conversation_expires_its_retention_after_its_last_turn() {
     use pacod_gw_core::store::conversations::{Conversation, ConversationItem};
     let gw = TestGw::start(None).await;
     let store = gw.app.gw.objects.clone().unwrap();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let conversation = |id: &str, days: i64| Conversation {
         id: id.into(),
         organisation_id: "org_1".into(),
@@ -272,7 +272,7 @@ async fn a_conversation_expires_its_retention_after_its_last_turn() {
         metadata: json!({}),
         created_at: now,
         used_at: now,
-        expires_at: now + chrono::Duration::days(days),
+        expires_at: now + jiff::SignedDuration::from_hours(24 * days),
     };
     let item = ConversationItem {
         item_id: "msg_1".into(),
@@ -284,11 +284,11 @@ async fn a_conversation_expires_its_retention_after_its_last_turn() {
     store.conversation_create(&conversation("conv_old", -1), std::slice::from_ref(&item)).await.unwrap();
     store.conversation_create(&conversation("conv_new", 1), std::slice::from_ref(&item)).await.unwrap();
     // A turn pushes the expiry out; an expired conversation takes none and is not read.
-    let later = now + chrono::Duration::days(30);
+    let later = now + jiff::SignedDuration::from_hours(24 * 30);
     assert!(store.conversation_add("ws_1", "conv_new", std::slice::from_ref(&item), later).await.unwrap());
     assert_eq!(
-        store.conversation("ws_1", "conv_new").await.unwrap().unwrap().expires_at.timestamp(),
-        later.timestamp()
+        store.conversation("ws_1", "conv_new").await.unwrap().unwrap().expires_at.as_second(),
+        later.as_second()
     );
     assert!(!store.conversation_add("ws_1", "conv_old", std::slice::from_ref(&item), later).await.unwrap());
     assert!(store.conversation("ws_1", "conv_old").await.unwrap().is_none());

@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::routing::get;
-use chrono::Utc;
+use jiff::Timestamp;
 use pacod_broker_client::{Announcement, BrokerClient, Provider, Query};
 use pacod_gw_broker::bridge::Bridge;
 use pacod_gw_broker::config::{BridgeFile, Config, Offering, OrgOffer};
@@ -285,7 +285,7 @@ async fn offerings_live_state_and_evidence_reach_the_broker() {
     // Evidence: the first round takes a ticket; calls after it are reported in the next.
     bridge.evidence().await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let at = Utc::now().to_rfc3339();
+    let at = pacod_gw_logging::time_text::rfc3339(Timestamp::now());
     fake.lock().requests = (0..3)
         .map(|i| {
             json!({ "id": format!("evt_{i}"), "timestamp": at, "status": "ok", "http_status": 200, "attempts": 1,
@@ -314,7 +314,7 @@ async fn offerings_live_state_and_evidence_reach_the_broker() {
     // The front door: a consumer quotes the ticket it got for the offering; the bridge checks
     // it as the offering's provider and reports the client's good standing once.
     let ticket = hit.ticket.clone().expect("a ticket for an identified consumer");
-    let at = Utc::now().to_rfc3339();
+    let at = pacod_gw_logging::time_text::rfc3339(Timestamp::now());
     fake.lock().calls = vec![json!({
         "id": "evt_front", "timestamp": at, "status": "ok", "http_status": 200, "attempts": 1,
         "organisation_id": "org_1", "workspace_id": "ws_1", "template": "legal", "broker_ticket": ticket,
@@ -328,7 +328,7 @@ async fn offerings_live_state_and_evidence_reach_the_broker() {
 
     // A call from a workspace to the organisation's template finds that offering.
     let ticket = shared.ticket.clone().expect("a ticket for the organisation's offering");
-    let at = Utc::now().to_rfc3339();
+    let at = pacod_gw_logging::time_text::rfc3339(Timestamp::now());
     fake.lock().calls.push(json!({
         "id": "evt_shared", "timestamp": at, "status": "ok", "http_status": 200, "attempts": 1,
         "organisation_id": "org_1", "workspace_id": "ws_1", "template": "triage", "broker_ticket": ticket,
@@ -339,7 +339,7 @@ async fn offerings_live_state_and_evidence_reach_the_broker() {
 
     // A call without a template that asked for the offered model finds the model's offering.
     let ticket = model_hit.ticket.clone().expect("a ticket for the offered model");
-    let at = Utc::now().to_rfc3339();
+    let at = pacod_gw_logging::time_text::rfc3339(Timestamp::now());
     fake.lock().calls.push(json!({
         "id": "evt_model", "timestamp": at, "status": "ok", "http_status": 200, "attempts": 1,
         "organisation_id": "org_1", "workspace_id": "ws_1", "template": "", "model_requested": "openai/gpt-4o",

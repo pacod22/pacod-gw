@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::params::{Bucket, Filters, Format, Group, GroupColumns, Params, Range, USAGE_FILTERS};
@@ -18,7 +18,7 @@ use crate::storage::{Binds, ClickHouseError};
 #[derive(Serialize)]
 pub struct Overview {
     /// The instant the periods end at.
-    to: DateTime<Utc>,
+    to: Timestamp,
     periods: Periods,
 }
 
@@ -32,7 +32,7 @@ struct Periods {
 
 #[derive(Serialize)]
 struct Period {
-    from: DateTime<Utc>,
+    from: Timestamp,
     #[serde(flatten)]
     totals: Totals,
 }
@@ -41,8 +41,8 @@ struct Period {
 #[derive(Serialize, Default)]
 struct OverviewRow {
     period: &'static str,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     #[serde(flatten)]
     totals: Totals,
 }
@@ -50,7 +50,7 @@ struct OverviewRow {
 /// The hour, day, week and month that contain `to` (default: now), each from its start to `to`.
 pub async fn overview(State(state): State<AppState>, RawQuery(query): RawQuery) -> Result<Response, ApiError> {
     let mut params = Params::parse(query.as_deref());
-    let to = params.time("to")?.unwrap_or_else(Utc::now);
+    let to = params.time("to")?.unwrap_or_else(Timestamp::now);
     let filters = Filters::take(&mut params, &USAGE_FILTERS)?;
     let format = params.format()?;
     params.finish()?;
@@ -103,7 +103,7 @@ const USAGE_GROUPS: GroupColumns = &[
 /// One bucket of one group, as selected and as written to CSV.
 #[derive(Default, Serialize, Deserialize)]
 struct UsageRow {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     group: String,
     #[serde(flatten)]
     totals: Totals,
@@ -113,8 +113,8 @@ struct UsageRow {
 
 #[derive(Serialize)]
 struct UsageReport {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     bucket: &'static str,
     group_by: String,
     series: Vec<UsageSeries>,
@@ -129,7 +129,7 @@ struct UsageSeries {
 
 #[derive(Serialize)]
 struct UsagePoint {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     #[serde(flatten)]
     totals: Totals,
     gateway_delay_p50_ms: f32,
@@ -213,8 +213,8 @@ struct BreakdownRow {
 
 #[derive(Serialize)]
 struct Breakdown {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     by: String,
     limit: u64,
     rows: Vec<BreakdownRow>,
@@ -238,7 +238,7 @@ pub async fn breakdown(State(state): State<AppState>, RawQuery(query): RawQuery)
     };
     if let Some(column) = rolled_group {
         let mut binds = Binds::new();
-        if let Some(source) = rollup::hourly(state.clickhouse(), &filters, &mut binds, Utc::now()).await? {
+        if let Some(source) = rollup::hourly(state.clickhouse(), &filters, &mut binds, Timestamp::now()).await? {
             let sql = format!(
                 "SELECT toString({column}) AS `group`, {totals} FROM ({source}) \
                  GROUP BY `group` \
@@ -286,14 +286,14 @@ fn breakdown_answer(
 #[derive(Serialize, Deserialize)]
 struct LastUsedRow {
     group: String,
-    last_used: DateTime<Utc>,
+    last_used: Timestamp,
     requests: u64,
 }
 
 #[derive(Serialize)]
 struct LastUsed {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     by: String,
     rows: Vec<LastUsedRow>,
 }
@@ -337,8 +337,8 @@ struct AccuracyRow {
 
 #[derive(Serialize, Default)]
 pub struct Accuracy {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     requests: u64,
     total_cost: f64,
     /// Events whose token counts did not come from the provider.

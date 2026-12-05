@@ -15,8 +15,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use chrono::{DateTime, Duration, Utc};
 use futures_util::future::BoxFuture;
+use jiff::Timestamp;
 use pacod_gw_core::store::StoreError;
 use pacod_gw_core::store::objects::{ENDED, ObjectStore, ProviderObject};
 use serde::{Deserialize, Serialize};
@@ -42,10 +42,10 @@ struct Row {
     detail: Value,
     cost: Option<f64>,
     currency: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
-    settled_at: Option<DateTime<Utc>>,
-    polled_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    settled_at: Option<Timestamp>,
+    polled_at: Option<Timestamp>,
 }
 
 fn anthropic() -> String {
@@ -168,7 +168,7 @@ fn replay(path: &Path) -> anyhow::Result<BTreeMap<String, Row>> {
 /// Writes the log again with what is worth keeping, and returns it open for appending.
 fn compact(dir: &Path, path: &Path, rows: &BTreeMap<String, Row>) -> anyhow::Result<File> {
     let tmp: PathBuf = dir.join("objects.jsonl.tmp");
-    let cutoff = Utc::now() - Duration::days(KEEP_DELETED);
+    let cutoff = Timestamp::now() - jiff::SignedDuration::from_hours(24 * KEEP_DELETED);
     {
         let mut out = File::create(&tmp).with_context(|| format!("writing {}", tmp.display()))?;
         for row in rows.values().filter(|r| !(r.kind == "file" && r.status == "deleted" && r.updated_at < cutoff)) {
@@ -283,7 +283,7 @@ impl ObjectStore for FileObjects {
             let Some(mut row) = s.rows.get(id).filter(|r| r.open()).cloned() else { return Ok(()) };
             row.status = status.to_owned();
             row.object = object.clone();
-            row.updated_at = Utc::now();
+            row.updated_at = Timestamp::now();
             row.polled_at = Some(row.updated_at);
             s.put(row)
         })
@@ -294,7 +294,7 @@ impl ObjectStore for FileObjects {
             let mut s = self.state.lock().await;
             let Some(mut row) = s.rows.get(id).cloned() else { return Ok(()) };
             row.status = "deleted".into();
-            row.updated_at = Utc::now();
+            row.updated_at = Timestamp::now();
             s.put(row)
         })
     }
@@ -302,7 +302,7 @@ impl ObjectStore for FileObjects {
     fn batches_to_poll(&self, limit: i64, min_seconds: i64) -> BoxFuture<'_, Result<Vec<ProviderObject>, StoreError>> {
         Box::pin(async move {
             let s = self.state.lock().await;
-            let before = Utc::now() - Duration::seconds(min_seconds);
+            let before = Timestamp::now() - jiff::SignedDuration::from_secs(min_seconds);
             let mut due: Vec<&Row> = s
                 .rows
                 .values()
@@ -324,7 +324,7 @@ impl ObjectStore for FileObjects {
         Box::pin(async move {
             let mut s = self.state.lock().await;
             let Some(mut row) = s.rows.get(id).filter(|r| r.open()).cloned() else { return Ok(false) };
-            let now = Utc::now();
+            let now = Timestamp::now();
             row.status = "settled".into();
             row.cost = Some(cost);
             row.currency = currency.to_owned();
@@ -348,8 +348,7 @@ mod tests {
     }
 
     fn object(id: &str, kind: &str, ws: &str, minute: i64) -> ProviderObject {
-        let at = DateTime::parse_from_rfc3339("2026-10-01T00:00:00Z").unwrap().with_timezone(&Utc)
-            + Duration::minutes(minute);
+        let at = "2026-10-01T00:00:00Z".parse::<Timestamp>().unwrap() + jiff::SignedDuration::from_mins(minute);
         ProviderObject {
             id: id.into(),
             provider_id: "prv_anthropic".into(),

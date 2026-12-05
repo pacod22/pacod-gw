@@ -195,7 +195,8 @@ impl Tx {
     }
 
     pub async fn get(&mut self, id: &str) -> Result<Option<Row>, StoreError> {
-        let r = sqlx::query(&format!("SELECT {COLUMNS} FROM config_objects WHERE id = $1"))
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM config_objects WHERE id = $1")))
             .bind(id)
             .fetch_optional(&mut *self.tx)
             .await?;
@@ -209,9 +210,10 @@ impl Tx {
 
     /// All objects of one kind, optionally of one parent.
     pub async fn list(&mut self, kind: &str, parent: Option<&str>) -> Result<Vec<Row>, StoreError> {
-        let rows = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM config_objects WHERE kind = $1 AND ($2::text IS NULL OR parent = $2) ORDER BY id"
-        ))
+        )))
         .bind(kind)
         .bind(parent)
         .fetch_all(&mut *self.tx)
@@ -238,7 +240,8 @@ impl Tx {
     /// console sessions and one-time links go, and the core no longer starts in local mode.
     pub async fn identity_finalize(&mut self, import: &serde_json::Value) -> Result<(), StoreError> {
         for table in ["invitations", "sessions", "account_tokens"] {
-            sqlx::query(&format!("DELETE FROM {table}")).execute(&mut *self.tx).await?;
+            // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}"))).execute(&mut *self.tx).await?;
         }
         sqlx::query("INSERT INTO identity_state (import) VALUES ($1)").bind(import).execute(&mut *self.tx).await?;
         Ok(())
@@ -257,7 +260,8 @@ impl Tx {
     /// Deletes the responses and conversations kept for a workspace being deleted.
     pub async fn stored_responses_delete_for_workspace(&mut self, workspace_id: &str) -> Result<(), StoreError> {
         for table in ["stored_responses", "conversations"] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE workspace_id = $1"))
+            // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table} WHERE workspace_id = $1")))
                 .bind(workspace_id)
                 .execute(&mut *self.tx)
                 .await?;
@@ -293,9 +297,10 @@ impl Tx {
         doc: &serde_json::Value,
         mut audit: AuditEntry,
     ) -> Result<Row, StoreError> {
-        let inserted = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO config_objects (id, kind, parent, name, doc) VALUES ($1, $2, $3, $4, $5) RETURNING {COLUMNS}"
-        ))
+        )))
         .bind(id)
         .bind(kind)
         .bind(parent)
@@ -330,10 +335,11 @@ impl Tx {
         if expected_version.is_some_and(|v| v != before.version) {
             return Err(StoreError::VersionMismatch);
         }
-        let updated = sqlx::query(&format!(
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE config_objects SET name = $2, doc = $3, version = version + 1, updated_at = now()
              WHERE id = $1 RETURNING {COLUMNS}"
-        ))
+        )))
         .bind(id)
         .bind(name)
         .bind(doc)

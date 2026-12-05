@@ -7,7 +7,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::UsageEvent;
 use serde::{Deserialize, Serialize};
 
@@ -102,7 +102,7 @@ struct StageAverages {
 
 #[derive(Deserialize, Serialize, Default)]
 struct PointRow {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     group: String,
     requests: u64,
     gateway_delay_p50_ms: f32,
@@ -119,7 +119,7 @@ struct PointRow {
 
 #[derive(Serialize)]
 struct Point {
-    bucket: DateTime<Utc>,
+    bucket: Timestamp,
     requests: u64,
     gateway_delay_p50_ms: f32,
     gateway_delay_p95_ms: f32,
@@ -143,8 +143,8 @@ struct Series {
 
 #[derive(Serialize)]
 pub struct Delay {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     bucket: &'static str,
     group_by: String,
     /// The stage whose percentiles the points also carry, when one was asked for.

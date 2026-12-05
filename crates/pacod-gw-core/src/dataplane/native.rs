@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -196,7 +196,7 @@ pub async fn quota(
         .unwrap_or_default();
     // Another gateway may have counted this key's usage: wait for the stored totals of
     // counters this instance has not used yet.
-    let applicable = gw.limits.applicable_for(&caller.workspace, &caller.key, end_user.trim(), Utc::now());
+    let applicable = gw.limits.applicable_for(&caller.workspace, &caller.key, end_user.trim(), Timestamp::now());
     let limits = gw.limits.state_fresh(&applicable, QUOTA_MAX_WAIT).await;
     Json(json!({ "end_user": end_user.trim(), "limits": limits })).into_response()
 }

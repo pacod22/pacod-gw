@@ -522,7 +522,7 @@ pub fn build_with(version: i64, rows: Vec<Row>, keks: &[Kek], registry: &RouteRe
         );
 
         let answers_cleared_at =
-            snap.answer_clears.effective(&org.id, &o.id).map(|at| u64::try_from(at.timestamp()).unwrap_or(0));
+            snap.answer_clears.effective(&org.id, &o.id).map(|at| u64::try_from(at.as_second()).unwrap_or(0));
         let tool_bundles = ws_bundles
             .remove(&o.id)
             .unwrap_or_default()
@@ -669,7 +669,7 @@ fn template_rt(
     spec: &TemplateSpec,
     problems: &mut Vec<String>,
 ) -> Option<TemplateRt> {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut pool = Vec::new();
     for entry in spec.pool_with(from_broker).iter() {
         // The spec names a model by its id or by its object id.
@@ -753,7 +753,7 @@ fn template_rt(
 mod tests {
     use super::*;
     use crate::model::{Family, KeyStatus, tenancy::all_modes};
-    use chrono::{Duration, Utc};
+    use jiff::Timestamp;
     use serde_json::json;
 
     fn row(kind: &str, id: &str, parent: Option<&str>, doc: serde_json::Value) -> Row {
@@ -764,8 +764,8 @@ mod tests {
             name: None,
             doc,
             version: 1,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
         }
     }
 
@@ -788,7 +788,7 @@ mod tests {
         let snap = build(5, rows, &[kek()]);
         assert_eq!(snap.version, 5);
         assert!(snap.problems.is_empty(), "{:?}", snap.problems);
-        let k = snap.key(&[7u8; 32], Utc::now()).unwrap();
+        let k = snap.key(&[7u8; 32], Timestamp::now()).unwrap();
         assert_eq!((k.workspace_id.as_str(), k.organisation_id.as_str()), ("ws_1", "org_1"));
         assert_eq!(k.doc.allowed_modes, all_modes());
         assert!(snap.workspace_of(k).is_some());
@@ -796,7 +796,7 @@ mod tests {
 
     #[test]
     fn revoked_expired_and_rotated_keys() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut rows = base_rows();
         let key = |id: &str, hmac: u8, extra: serde_json::Value| {
             let mut doc = json!({"name": id, "secret_hmac": hex::encode([hmac; 32])});
@@ -804,16 +804,16 @@ mod tests {
             row("api_key", id, Some("ws_1"), doc)
         };
         rows.push(key("key_revoked", 1, json!({"status": "revoked"})));
-        rows.push(key("key_expired", 2, json!({"expires_at": now - Duration::hours(1)})));
+        rows.push(key("key_expired", 2, json!({"expires_at": now - jiff::SignedDuration::from_hours(1)})));
         rows.push(key(
             "key_rotated",
             3,
-            json!({"prev_hmac": hex::encode([4u8; 32]), "prev_valid_until": now + Duration::hours(1)}),
+            json!({"prev_hmac": hex::encode([4u8; 32]), "prev_valid_until": now + jiff::SignedDuration::from_hours(1)}),
         ));
         rows.push(key(
             "key_rotated_old",
             5,
-            json!({"prev_hmac": hex::encode([6u8; 32]), "prev_valid_until": now - Duration::hours(1)}),
+            json!({"prev_hmac": hex::encode([6u8; 32]), "prev_valid_until": now - jiff::SignedDuration::from_hours(1)}),
         ));
         let snap = build(1, rows, &[kek()]);
         assert!(snap.key(&[1u8; 32], now).is_none(), "revoked");
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn a_clear_reaches_the_workspaces_of_its_scope_and_the_latest_counts() {
-        let at = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap();
+        let at = |s: i64| jiff::Timestamp::from_second(s).unwrap();
         let clear = |id: &str, parent: Option<&str>, s: i64| {
             row("response_cache_clear", id, parent, json!({"cleared_at": at(s), "by": "usr_1"}))
         };
@@ -900,7 +900,7 @@ mod tests {
             row("api_key", "key_1", Some("ws_1"), json!({"name": "k", "secret_hmac": hex::encode([9u8; 32])})),
         ];
         let snap = build(1, rows, &[kek()]);
-        let k = snap.key(&[9u8; 32], Utc::now()).unwrap();
+        let k = snap.key(&[9u8; 32], Timestamp::now()).unwrap();
         assert!(snap.workspace_of(k).is_none());
     }
 
@@ -1126,7 +1126,7 @@ mod tests {
         rows.push(price(3, "proposed", "2026-09-01T00:00:00Z", 9.0));
         rows.push(price(4, "active", "2027-01-01T00:00:00Z", 1.0));
         let snap = build(1, rows, &[kek()]);
-        let at = |s: &str| s.parse::<chrono::DateTime<Utc>>().unwrap();
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
         assert_eq!(snap.price_at("mdl_a", at("2026-10-04T00:00:00Z")).unwrap().version, 2);
         assert_eq!(snap.price_at("mdl_a", at("2027-02-01T00:00:00Z")).unwrap().version, 4);
         assert!(snap.price_at("mdl_a", at("2026-03-01T00:00:00Z")).is_none(), "the superseded version is not used");

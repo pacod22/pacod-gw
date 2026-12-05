@@ -12,8 +12,8 @@ use axum::http::header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::response::Response;
 use bytes::Bytes;
-use chrono::Utc;
 use http_body_util::BodyExt as _;
+use jiff::Timestamp;
 use pacod_gw_events::usage::status;
 use serde::Deserialize;
 use serde_json::Value;
@@ -361,7 +361,7 @@ pub fn check_anthropic_betas(headers: &HeaderMap, snap: &Snapshot) -> Result<(),
 
 /// The price that applies to a call on `model` now.
 pub fn pricing_for(snap: &Snapshot, model: &ModelRt) -> Pricing {
-    match snap.price_at(&model.id, Utc::now()) {
+    match snap.price_at(&model.id, Timestamp::now()) {
         Some(p) => Pricing::Priced(p.clone()),
         None if model.doc.free => Pricing::Free(snap.settings.reporting_currency.clone()),
         None => Pricing::Missing,
@@ -457,7 +457,7 @@ pub fn admit_limits(gw: &Gw, caller: &Caller, rec: &mut CallRecorder) -> Result<
         tool: None,
         agent: caller.agent.as_ref().map(|a| a.id.as_str()),
     };
-    let applicable = gw.limits.applicable(&subjects, Utc::now());
+    let applicable = gw.limits.applicable(&subjects, Timestamp::now());
     if applicable.is_empty() && rec.limits.is_empty() {
         return Ok(());
     }
@@ -539,7 +539,7 @@ pub fn begin_audit(
 ) -> Result<(), GwError> {
     let template = target.and_then(|t| t.template.as_deref());
     let flagged = rec.plugins.flagged;
-    let Some(plan) = audit::plan(&caller.workspace, template, params.audit, flagged, Utc::now(), draw()) else {
+    let Some(plan) = audit::plan(&caller.workspace, template, params.audit, flagged, Timestamp::now(), draw()) else {
         return Ok(());
     };
     if plan.guarantee == AuditGuarantee::Required && !gw.audit_spool.can_take() {

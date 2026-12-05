@@ -1,7 +1,7 @@
 //! A snapshot for measuring routing: one workspace, eight models at two providers, and
 //! templates routed in different ways. Shared by the allocation test and the benchmark.
 
-use chrono::Utc;
+use jiff::Timestamp;
 use pacod_gw_core::crypto::envelope::Kek;
 use pacod_gw_core::snapshot::{Snapshot, build};
 use pacod_gw_core::store::Row;
@@ -15,8 +15,8 @@ fn row(kind: &str, id: &str, parent: Option<&str>, doc: Value) -> Row {
         name: None,
         doc,
         version: 1,
-        created_at: Utc::now(),
-        updated_at: Utc::now(),
+        created_at: Timestamp::now(),
+        updated_at: Timestamp::now(),
     }
 }
 

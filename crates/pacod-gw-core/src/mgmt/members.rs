@@ -20,7 +20,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -340,8 +340,8 @@ pub struct InvitationView {
     pub invited_by: String,
     /// The link went to the address by email.
     pub emailed: bool,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
     pub expired: bool,
 }
 
@@ -378,7 +378,7 @@ pub struct InvitationPreview {
     pub invited_by: String,
     /// An account with this address exists: accepting needs its session.
     pub account_exists: bool,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -516,8 +516,9 @@ async fn deliver(
     }
 }
 
-fn expiry(snap: &Snapshot) -> DateTime<Utc> {
-    Utc::now() + chrono::Duration::days(i64::from(snap.settings.invitation_link_days.clamp(1, 30)))
+fn expiry(snap: &Snapshot) -> Timestamp {
+    Timestamp::now()
+        + jiff::SignedDuration::from_hours(24 * (i64::from(snap.settings.invitation_link_days.clamp(1, 30))))
 }
 
 async fn invite(

@@ -386,7 +386,7 @@ async fn open(
         &caller.workspace,
         template,
         common::audit_asked(headers),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         crate::relay::audit::Unrecordable::Session,
     ) {
         return Err(GwError::not_allowed(

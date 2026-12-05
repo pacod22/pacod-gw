@@ -7,7 +7,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -248,7 +248,9 @@ pub async fn due(st: &AdminState) -> anyhow::Result<bool> {
     if hours == 0 || !st.boot.scheduled_discovery {
         return Ok(false);
     }
-    Ok(state.last_started_at.is_none_or(|t| Utc::now() - t >= chrono::Duration::hours(i64::from(hours))))
+    Ok(state
+        .last_started_at
+        .is_none_or(|t| Timestamp::now().duration_since(t) >= jiff::SignedDuration::from_hours(i64::from(hours))))
 }
 
 // --- the API ---------------------------------------------------------------------------------
@@ -406,7 +408,7 @@ async fn accept(
         "capabilities": capabilities,
         "kind": kind,
         "state": ModelState::Draft,
-        "notes": format!("proposed by model discovery on {}", proposal.first_seen.date_naive()),
+        "notes": format!("proposed by model discovery on {}", proposal.first_seen.strftime("%Y-%m-%d")),
         // The broker resource the model is, when the broker listed it.
         "broker_resource_id": proposal.details.get("broker_resource_id").and_then(Value::as_str),
     }))

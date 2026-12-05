@@ -1,12 +1,12 @@
 //! Who calls the internal API: a product's service (a client-credentials token, or HTTP Basic
 //! with its secret), or a confidential client (HTTP Basic), for example a BFF ending a session.
 
+use crate::clock::Timestamp;
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use chrono::Utc;
 use pacod_id_jose::Alg;
 
 use super::Shared;
@@ -49,7 +49,7 @@ impl FromRequestParts<Shared> for CallerClient {
             let ok = v.header.typ.as_deref() == Some("at+jwt")
                 && c["aud"] == "pacod-id"
                 && c["pid_kind"] == "service"
-                && c["exp"].as_i64().is_some_and(|e| e > Utc::now().timestamp());
+                && c["exp"].as_i64().is_some_and(|e| e > Timestamp::now().unix());
             let client = c["sub"]
                 .as_str()
                 .and_then(|s| st.config.clients.get(s))

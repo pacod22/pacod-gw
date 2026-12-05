@@ -303,7 +303,7 @@ pub async fn call(
             tool: Some(Callee::Agent(&agent.doc.name)),
             agent: caller.agent.as_ref().map(|a| a.id.as_str()),
         };
-        let mut applicable = gw.limits.applicable(&subjects, chrono::Utc::now());
+        let mut applicable = gw.limits.applicable(&subjects, jiff::Timestamp::now());
         if let Err(refusal) = gw.limits.admit(&mut applicable) {
             let why = format!("the limit {} has no room for another request", refusal.limit_name);
             let mut rec = rec;

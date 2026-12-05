@@ -22,8 +22,8 @@ use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use bytes::Bytes;
-use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::Gw;
@@ -155,7 +155,7 @@ fn record(
     object: Value,
     detail: Value,
 ) -> ProviderObject {
-    let now = Utc::now();
+    let now = Timestamp::now();
     ProviderObject {
         id: id.to_owned(),
         provider_id: p.id.clone(),
@@ -588,7 +588,7 @@ async fn record_outputs(gw: &Gw, batch: &ProviderObject, object: &Value) {
     let Some(store) = gw.objects.as_deref() else { return };
     for key in ["output_file_id", "error_file_id"] {
         if let Some(id) = object[key].as_str().filter(|id| !id.is_empty()) {
-            let now = Utc::now();
+            let now = Timestamp::now();
             let file = ProviderObject {
                 id: id.to_owned(),
                 provider_id: batch.provider_id.clone(),
@@ -599,7 +599,7 @@ async fn record_outputs(gw: &Gw, batch: &ProviderObject, object: &Value) {
                 key_id: batch.key_id.clone(),
                 credential_scope: batch.credential_scope.clone(),
                 status: "active".into(),
-                object: json!({ "id": id, "object": "file", "purpose": "batch_output", "created_at": now.timestamp() }),
+                object: json!({ "id": id, "object": "file", "purpose": "batch_output", "created_at": now.as_second() }),
                 detail: json!({ "batch_output": batch.id }),
                 cost: None,
                 currency: String::new(),
@@ -674,7 +674,7 @@ async fn create_batch(
     rec.event.provider = provider.doc.name.clone();
 
     // The limits, as for single calls; each request counts as one.
-    let now = Utc::now();
+    let now = Timestamp::now();
     let empty = serde_json::Map::new();
     for (custom_id, item) in batch["items"].as_object().unwrap_or(&empty) {
         let tags = serde_json::from_value(item["tags"].clone()).unwrap_or_default();
@@ -835,9 +835,9 @@ pub(super) async fn settle_one(gw: &Arc<Gw>, o: &ProviderObject) -> anyhow::Resu
     let ended_at = ["completed_at", "failed_at", "expired_at", "cancelled_at"]
         .iter()
         .find_map(|k| object[*k].as_i64())
-        .and_then(|t| Utc.timestamp_opt(t, 0).single())
-        .unwrap_or_else(Utc::now)
-        .clamp(o.created_at, Utc::now());
+        .and_then(|t| jiff::Timestamp::from_second(t).ok())
+        .unwrap_or_else(Timestamp::now)
+        .clamp(o.created_at, Timestamp::now());
     let mut total = 0.0;
     let batch_url = provider.doc.managed_url("batches");
     for (key, failed) in [("output_file_id", false), ("error_file_id", true)] {
@@ -888,7 +888,7 @@ fn settle_line(
     o: &ProviderObject,
     provider: &ProviderRt,
     line: &[u8],
-    ended_at: DateTime<Utc>,
+    ended_at: Timestamp,
     failed: bool,
     capture: Option<crate::relay::audit::AuditCapture>,
 ) -> anyhow::Result<f64> {

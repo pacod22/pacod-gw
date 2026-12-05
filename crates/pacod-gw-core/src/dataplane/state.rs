@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::Value;
 
 use super::Gw;
@@ -55,7 +55,7 @@ pub(super) struct Turn {
     pub(super) model: String,
     /// This call's own input, as items.
     input: Vec<Value>,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
     objects: Arc<dyn ObjectStore>,
     max_bytes: usize,
 }
@@ -196,7 +196,8 @@ pub(super) async fn prepare(
         return Err(too_long(max_bytes));
     }
     let id = format!("resp_{}", call_id.simple());
-    let expires_at = Utc::now() + chrono::Duration::days(settings.responses_retention_days.into());
+    let expires_at =
+        Timestamp::now() + jiff::SignedDuration::from_hours(24 * i64::from(settings.responses_retention_days));
     let turn =
         Turn { id, previous, conversation, store, model: String::new(), input: own, expires_at, objects, max_bytes };
     Ok((expanded.to_bytes(), Some(turn)))
@@ -275,7 +276,7 @@ impl Turn {
             status: status.to_owned(),
             input,
             response: body,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             expires_at: self.expires_at,
         });
         Some(Write {
@@ -405,7 +406,7 @@ struct Write {
     response: Option<StoredResponse>,
     /// The conversation, and the turn's input and answer as its items.
     conversation: Option<(String, Vec<ConversationItem>)>,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 }
 
 /// An item of a conversation, with its own id or one made for it now. The id is kept beside the
@@ -583,7 +584,7 @@ mod tests {
             store: true,
             model: "openai/gpt".into(),
             input: Vec::new(),
-            expires_at: Utc::now(),
+            expires_at: Timestamp::now(),
             objects: Arc::new(Unused),
             max_bytes: 1 << 20,
         }

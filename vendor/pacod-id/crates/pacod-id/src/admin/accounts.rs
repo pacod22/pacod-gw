@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::clock::Timestamp;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -283,7 +283,7 @@ async fn update(
         st.store.account_tokens_delete(&id, "reset_password").await?;
         crate::oidc::logout::end_all(&st, &id, "password_set_by_admin").await?;
         let params = BTreeMap::from([
-            ("when".to_owned(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string()),
+            ("when".to_owned(), format!("{} UTC", Timestamp::now().to_minute())),
             ("link".to_owned(), format!("{}/forgot-password", realm.issuer)),
         ]);
         mail::enqueue(&st, Template::PasswordChanged, &realm.name, &account.email, params).await?;

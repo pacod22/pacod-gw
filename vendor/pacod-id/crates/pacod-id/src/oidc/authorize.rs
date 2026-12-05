@@ -6,10 +6,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{Form, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use chrono::{Duration, Utc};
 
 use super::{
     FLOW, Request, SID, cookie_name, issue_code, read_cookie, realm_by_host, redirect, set_cookie, valid_challenge,
@@ -168,7 +168,8 @@ async fn run(st: &Shared, headers: &HeaderMap, raw: Vec<(String, String)>) -> an
         other => other,
     };
     // max_age=0 asks for a new sign-in, whatever the clock says (OIDC Core 3.1.2.1).
-    let fresh_enough = |s: &Session| max_age.is_none_or(|m| m > 0 && (Utc::now() - s.auth_time).num_seconds() <= m);
+    let fresh_enough =
+        |s: &Session| max_age.is_none_or(|m| m > 0 && (Timestamp::now() - s.auth_time).whole_seconds() <= m);
     let wants_login = prompt.iter().any(|x| x == "login" || x == "create");
     if let (Some(s), Some(a)) = (&session, &account)
         && fresh_enough(s)
@@ -201,7 +202,7 @@ async fn run(st: &Shared, headers: &HeaderMap, raw: Vec<(String, String)>) -> an
             if a.password_change_due
                 && fresh_enough(s)
                 && !wants_login
-                && s.auth_time > Utc::now() - crate::me::RECENT =>
+                && s.auth_time > Timestamp::now() - crate::me::RECENT =>
         {
             ("change_password", Some(a.id.as_str()))
         }
@@ -216,11 +217,11 @@ async fn run(st: &Shared, headers: &HeaderMap, raw: Vec<(String, String)>) -> an
             &sha256(browser.as_bytes()),
             stage,
             bound,
-            Utc::now() + FLOW_LIFETIME,
+            Timestamp::now() + FLOW_LIFETIME,
         )
         .await?;
     let page = if prompt.iter().any(|x| x == "create") { "signup" } else { "login" };
     let mut r = redirect(&format!("{}/{page}?flow={flow_id}", realm.issuer));
-    r.headers_mut().append(header::SET_COOKIE, set_cookie(realm, FLOW, &browser, Some(FLOW_LIFETIME.num_seconds())));
+    r.headers_mut().append(header::SET_COOKIE, set_cookie(realm, FLOW, &browser, Some(FLOW_LIFETIME.whole_seconds())));
     Ok(r)
 }

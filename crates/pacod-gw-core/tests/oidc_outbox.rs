@@ -85,7 +85,8 @@ impl World {
     async fn between_rounds(&self, sql: &str) {
         let mut tx = self.db.begin().await.unwrap();
         sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(DELIVERER).execute(&mut *tx).await.unwrap();
-        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        // AssertSqlSafe: the tests' own SQL.
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_owned())).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
     }
 

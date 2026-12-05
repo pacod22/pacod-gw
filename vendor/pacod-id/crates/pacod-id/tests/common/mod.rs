@@ -26,7 +26,8 @@ async fn sweep(conn: &mut sqlx::PgConnection) {
     for name in names {
         let made = name.strip_prefix("pid_t_").and_then(|h| u64::from_str_radix(h.get(..12)?, 16).ok());
         if made.is_some_and(|ms| now.saturating_sub(ms) > 30 * 60 * 1000) {
-            let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).execute(&mut *conn).await;
+            let _ = // `name` is a pid_t_ database name this harness made.
+            sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))).execute(&mut *conn).await;
         }
     }
 }
@@ -38,7 +39,7 @@ pub async fn fresh_database() -> String {
     let mut conn = sqlx::PgConnection::connect(&server).await.expect("the test PostgreSQL (make test-services)");
     sweep(&mut conn).await;
     let name = format!("pid_t_{}", uuid::Uuid::now_v7().simple());
-    sqlx::query(&format!("CREATE DATABASE {name}")).execute(&mut conn).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&mut conn).await.unwrap();
     let mut url = url::Url::parse(&server).unwrap();
     url.set_path(&format!("/{name}"));
     url.to_string()
@@ -400,7 +401,8 @@ impl TestId {
             .unwrap();
     }
 
+    /// Runs SQL the test wrote (never input).
     pub async fn sql(&self, q: &str) {
-        sqlx::query(q).execute(self.store().pool()).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(q.to_owned())).execute(self.store().pool()).await.unwrap();
     }
 }

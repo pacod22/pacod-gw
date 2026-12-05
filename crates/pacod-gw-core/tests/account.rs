@@ -5,8 +5,8 @@ mod common;
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use common::{ADMIN_EMAIL, ADMIN_PASSWORD, MailSink, TestGw, link_token};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 async fn with_mail(sink: &MailSink) -> TestGw {
@@ -28,8 +28,8 @@ async fn login(gw: &TestGw, email: &str, password: &str, remember_me: bool) -> (
 }
 
 fn expires_in_hours(session: &Value) -> i64 {
-    let at: DateTime<Utc> = session["expires_at"].as_str().expect("expires_at").parse().expect("time");
-    (at - Utc::now()).num_minutes().div_euclid(60) + 1
+    let at: Timestamp = session["expires_at"].as_str().expect("expires_at").parse().expect("time");
+    at.duration_since(Timestamp::now()).as_mins().div_euclid(60) + 1
 }
 
 #[tokio::test]

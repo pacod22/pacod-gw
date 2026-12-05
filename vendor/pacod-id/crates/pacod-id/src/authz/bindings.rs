@@ -127,7 +127,7 @@ async fn apply_ids(
                 scope_id,
                 source: b.source.to_owned(),
                 created_by: b.created_by.clone(),
-                created_at: chrono::Utc::now(),
+                created_at: crate::clock::Timestamp::now(),
             },
             path,
         ));

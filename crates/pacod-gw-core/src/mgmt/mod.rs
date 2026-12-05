@@ -67,7 +67,7 @@ pub struct AdminState {
     /// The data plane of this process: the playground makes its test calls through it.
     pub gw: Arc<crate::dataplane::Gw>,
     pub openapi: Arc<Value>,
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    pub started_at: jiff::Timestamp,
     /// Job progress and health changes for the live feed (`GET /events`), besides the
     /// configuration changes.
     pub feed: tokio::sync::broadcast::Sender<FeedEvent>,

@@ -2,8 +2,8 @@
 
 mod common;
 
-use chrono::{Duration, Utc};
 use common::TestId;
+use pacod_id::clock::{Duration, Timestamp};
 use pacod_id::keys;
 use pacod_id_jose::{Alg, JwkSet, Verifier};
 
@@ -175,7 +175,7 @@ async fn throttles_count_lock_and_clear() {
         assert_eq!((hit.count, hit.locked_until), (n, None));
     }
     let hit = s.throttle_hit("login_account", "a@example.com", 900, 3, 900).await.unwrap();
-    assert!(hit.locked_until.is_some_and(|t| t > Utc::now()));
+    assert!(hit.locked_until.is_some_and(|t| t > Timestamp::now()));
     assert!(s.throttle_locked("login_account", "a@example.com").await.unwrap().is_some());
     assert!(s.throttle_locked("login_account", "b@example.com").await.unwrap().is_none());
     s.throttle_clear("login_account", "a@example.com").await.unwrap();

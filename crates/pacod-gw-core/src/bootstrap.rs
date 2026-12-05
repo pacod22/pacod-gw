@@ -542,8 +542,8 @@ impl CatalogBoot {
         }
         let time_zone = text("PGW_CATALOG_TIME_ZONE");
         if let Some(tz) = &time_zone {
-            tz.parse::<chrono_tz::Tz>()
-                .map_err(|_| anyhow::anyhow!("PGW_CATALOG_TIME_ZONE is not an IANA time zone: {tz}"))?;
+            crate::tz::get(tz)
+                .ok_or_else(|| anyhow::anyhow!("PGW_CATALOG_TIME_ZONE is not an IANA time zone: {tz}"))?;
         }
         let seed = CatalogSeed {
             enabled: flag("PGW_CATALOG_ENABLED")?,

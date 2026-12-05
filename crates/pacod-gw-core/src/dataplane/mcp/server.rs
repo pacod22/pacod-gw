@@ -300,7 +300,7 @@ fn admit(
         tool: Some(crate::tools::grant::Callee::Tool { server, tool }),
         agent: call.caller.agent.as_ref().map(|a| a.id.as_str()),
     };
-    let mut applicable = call.gw.limits.applicable(&subjects, chrono::Utc::now());
+    let mut applicable = call.gw.limits.applicable(&subjects, jiff::Timestamp::now());
     let Err(refusal) = call.gw.limits.admit(&mut applicable) else { return None };
     let why = format!("the limit {} has no room for another tool call", refusal.limit_name);
     refused(r, verdict::LIMITED, LIMITED, &why);

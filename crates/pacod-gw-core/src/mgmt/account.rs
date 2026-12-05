@@ -17,7 +17,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::Utc;
+use jiff::Timestamp;
 use parking_lot::Mutex;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -76,14 +76,20 @@ pub async fn send_account_mail(st: &AdminState, user: &Obj<User>, purpose: Token
     let token = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
     let (path, lifetime) = match purpose {
         TokenPurpose::VerifyEmail => {
-            ("/verify-email", chrono::Duration::hours(i64::from(settings.verification_link_hours)))
+            ("/verify-email", jiff::SignedDuration::from_hours(i64::from(settings.verification_link_hours)))
         }
         TokenPurpose::ResetPassword => {
-            ("/reset-password", chrono::Duration::minutes(i64::from(settings.reset_link_minutes)))
+            ("/reset-password", jiff::SignedDuration::from_mins(i64::from(settings.reset_link_minutes)))
         }
     };
     st.store
-        .account_token_create(&sha256(token.as_bytes()), purpose, &user.id, &user.doc.email, Utc::now() + lifetime)
+        .account_token_create(
+            &sha256(token.as_bytes()),
+            purpose,
+            &user.id,
+            &user.doc.email,
+            Timestamp::now() + lifetime,
+        )
         .await?;
     let link = mailer.link(path, &token);
     let message = match purpose {

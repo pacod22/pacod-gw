@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use parking_lot::Mutex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -119,7 +119,7 @@ pub struct PrincipalView {
 pub struct SessionView {
     /// Send this as a Bearer token. It is shown once.
     pub token: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     pub principal: PrincipalView,
 }
 
@@ -202,11 +202,11 @@ async fn login(State(st): State<AdminState>, Json(input): Json<LoginInput>) -> A
     let token = generate(SESSION_PREFIX, &hex::encode(random_bytes::<6>())).full;
     let hash = sha256(token.as_bytes());
     let lifetime = if input.remember_me {
-        chrono::Duration::days(i64::from(snap.settings.remember_me_days.clamp(1, 365)))
+        jiff::SignedDuration::from_hours(24 * (i64::from(snap.settings.remember_me_days.clamp(1, 365))))
     } else {
-        chrono::Duration::hours(i64::from(snap.settings.session_hours.clamp(1, 24 * 30)))
+        jiff::SignedDuration::from_hours(i64::from(snap.settings.session_hours.clamp(1, 24 * 30)))
     };
-    let expires_at = Utc::now() + lifetime;
+    let expires_at = Timestamp::now() + lifetime;
     st.store.session_create(&hash, &user.id, expires_at).await?;
     let _ = st
         .store

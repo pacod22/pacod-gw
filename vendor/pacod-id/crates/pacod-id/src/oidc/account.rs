@@ -7,11 +7,11 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use crate::clock::{Duration, Timestamp};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::post};
-use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -287,7 +287,7 @@ async fn request_reset(
 /// Mails a reset link for `realm`; the caller has checked throttles and rights.
 pub async fn send_reset(st: &Shared, realm: &Realm, account: &Account) -> ApiResult<()> {
     let token = tokens::opaque();
-    let expires = Utc::now() + Duration::minutes(i64::from(realm.reset_link_minutes));
+    let expires = Timestamp::now() + Duration::minutes(i64::from(realm.reset_link_minutes));
     st.store
         .account_token_create(
             &sha256(token.as_bytes()),
@@ -344,7 +344,7 @@ async fn confirm_reset(
     st.store.throttle_clear("login_account", &account.email).await?;
     super::logout::end_all(&st, &account.id, "password_reset").await?;
     let params = BTreeMap::from([
-        ("when".to_owned(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string()),
+        ("when".to_owned(), format!("{} UTC", Timestamp::now().to_minute())),
         ("link".to_owned(), format!("{}/forgot-password", realm.issuer)),
     ]);
     mail::enqueue(&st, Template::PasswordChanged, &realm.name, &account.email, params).await?;

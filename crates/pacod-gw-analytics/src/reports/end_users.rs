@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::UsageEvent;
 use serde::{Deserialize, Serialize};
 
@@ -21,14 +21,14 @@ struct EndUserRow {
     end_user: String,
     #[serde(flatten)]
     totals: Totals,
-    first_request_at: DateTime<Utc>,
-    last_request_at: DateTime<Utc>,
+    first_request_at: Timestamp,
+    last_request_at: Timestamp,
 }
 
 #[derive(Serialize)]
 pub struct EndUsers {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     limit: u64,
     offset: u64,
     rows: Vec<EndUserRow>,
@@ -46,7 +46,7 @@ pub async fn list(State(state): State<AppState>, RawQuery(query): RawQuery) -> R
 
     // From the daily end-user rollup where it is built.
     let mut binds = Binds::new();
-    if let Some(source) = rollup::daily_end_users(state.clickhouse(), &filters, &mut binds, Utc::now()).await? {
+    if let Some(source) = rollup::daily_end_users(state.clickhouse(), &filters, &mut binds, Timestamp::now()).await? {
         let sql = format!(
             "SELECT end_user, {totals}, min(first_at) AS first_request_at, max(last_at) AS last_request_at \
              FROM ({source}) \
@@ -97,8 +97,8 @@ struct ModelRow {
 
 #[derive(Serialize)]
 pub struct EndUser {
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
+    from: Timestamp,
+    to: Timestamp,
     end_user: String,
     totals: Totals,
     /// Largest cost first.

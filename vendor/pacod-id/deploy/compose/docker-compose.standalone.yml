@@ -1,9 +1,9 @@
 # pacod-id's development stack, standalone: its own copies of the shared components pacod-id
-# needs, under their shared names (pacod-demo/docs/NETWORK.md), plus the mock Google of the dev
+# needs, under their shared names (pacod-stack/docs/NETWORK.md), plus the mock Google of the dev
 # realm. Loaded together with docker-compose.yml by "make compose-up". The full stack does not
 # load this file; it runs one pacod-postgres, pacod-db-init and pacod-mailpit for every product
 # and reuses these definitions through "extends". Every service rotates its log as
-# pacod-demo/docs/LOGGING.md says (x-logging).
+# pacod-stack/docs/LOGGING.md says (x-logging).
 
 x-logging: &logging
   driver: json-file

@@ -229,7 +229,7 @@ async fn costs_and_timings_keep_their_exact_bits() {
     let mut events = Vec::new();
     for n in 1..=300u32 {
         let mut event = UsageEvent::new(Uuid::from_u128(u128::from(n)), "gw-1");
-        event.timestamp = at("2026-10-04T12:00:00Z") + chrono::Duration::milliseconds(i64::from(n));
+        event.timestamp = at("2026-10-04T12:00:00Z") + jiff::SignedDuration::from_millis(i64::from(n));
         event.organisation_id = "org".into();
         event.workspace_id = "ws".into();
         event.key_id = "key".into();

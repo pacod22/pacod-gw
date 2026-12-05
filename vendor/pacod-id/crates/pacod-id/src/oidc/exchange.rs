@@ -13,8 +13,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::clock::{Duration, Timestamp};
 use axum::response::Response;
-use chrono::{Duration, Utc};
 use pacod_id_jose::Alg;
 use serde_json::{Value, json};
 
@@ -33,7 +33,7 @@ const DELEGATED_FOR: Duration = Duration::hours(12);
 
 /// Who a subject token stands for.
 pub enum Holder {
-    User { account: Box<Account>, sid: String, auth_time: chrono::DateTime<Utc>, amr: Vec<String>, scope: String },
+    User { account: Box<Account>, sid: String, auth_time: Timestamp, amr: Vec<String>, scope: String },
     Service { id: String, name: String },
 }
 
@@ -72,7 +72,7 @@ pub async fn user_access_token(st: &Shared, token: &str, audience: Option<&str>)
         return Ok(None);
     }
     let c = &verified.claims;
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().unix();
     let iss_ok = c["iss"].as_str().is_some_and(|i| st.config.realms.values().any(|r| r.issuer == i));
     let exp_ok = c["exp"].as_i64().is_some_and(|e| e > now);
     let aud_ok = audience
@@ -92,10 +92,7 @@ pub async fn user_access_token(st: &Shared, token: &str, audience: Option<&str>)
     Ok(Some(Holder::User {
         account: Box::new(account),
         sid: sid.to_owned(),
-        auth_time: c["auth_time"]
-            .as_i64()
-            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-            .unwrap_or_else(Utc::now),
+        auth_time: c["auth_time"].as_i64().and_then(Timestamp::from_unix).unwrap_or_else(Timestamp::now),
         amr,
         scope: c["scope"].as_str().unwrap_or_default().to_owned(),
     }))
@@ -134,14 +131,14 @@ pub async fn exchange(st: &Shared, client: &Client, form: &BTreeMap<String, Stri
             Ok(issued(token, ACCESS_TOKEN, None))
         }
         (ACCESS_TOKEN, "pacod-id", Holder::Service { id, name }) => {
-            let now = Utc::now();
+            let now = Timestamp::now();
             let claims: Value = json!({
                 "iss": realm.issuer,
                 "sub": id,
                 "aud": "pacod-id",
                 "client_id": client.id,
-                "iat": now.timestamp(),
-                "exp": (now + FACADE_LIFETIME).timestamp(),
+                "iat": now.unix(),
+                "exp": (now + FACADE_LIFETIME).unix(),
                 "jti": tokens::opaque(),
                 "act": { "sub": client.id },
                 "pid_kind": "service",
@@ -157,7 +154,7 @@ pub async fn exchange(st: &Shared, client: &Client, form: &BTreeMap<String, Stri
                 .filter(|s| s.is_live())
                 .ok_or_else(|| OAuthError::invalid_grant("the session has ended"))?;
             let sub = Subject { account: &account, sid: &sid, auth_time, amr: &amr, scope: &scope };
-            let until = session.expires_at.min(Utc::now() + DELEGATED_FOR);
+            let until = session.expires_at.min(Timestamp::now() + DELEGATED_FOR);
             let refresh = new_grant(st, client, &sub, Some((&sid, until)), Some(&client.id), None).await?;
             let token = access_token(
                 st,

@@ -159,7 +159,7 @@ impl Identity {
         };
         let mut done = 0;
         for row in rows {
-            if row.next_attempt_at > chrono::Utc::now() {
+            if row.next_attempt_at > jiff::Timestamp::now() {
                 break;
             }
             match self.deliver(&row).await {

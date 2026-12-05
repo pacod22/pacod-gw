@@ -10,7 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use pacod_gw_events::ingest::INTERNAL_TOKEN_HEADER;
 use pacod_gw_events::jobs::{
     CandidateRates, JOB_PRICES, JOB_RETENTION, JOB_ROLLUPS, JobResult, LeaseReply, LeaseRequest, PriceCandidate,
@@ -63,7 +63,7 @@ async fn get_job(State(st): State<AdminState>, p: Principal) -> ApiResult<Json<P
 
 fn check_job(job: &PriceJob) -> ApiResult<()> {
     job.parsed_schedule().map_err(ApiError::invalid)?;
-    if job.time_zone.parse::<chrono_tz::Tz>().is_err() {
+    if !crate::tz::is_valid(&job.time_zone) {
         return Err(ApiError::invalid(format!("\"{}\" is not an IANA time zone", job.time_zone)));
     }
     if !(0.0..=10.0).contains(&job.auto_apply_bound) {
@@ -483,7 +483,7 @@ pub(crate) async fn decide(
     if versions.iter().any(|p| p.doc.status == PriceStatus::Active && p.doc.pinned) {
         return Ok(result(name, "pinned", "an administrator pinned the price"));
     }
-    let current = snap.price_at(&model.id, Utc::now()).map(|p| p.as_ref());
+    let current = snap.price_at(&model.id, Timestamp::now()).map(|p| p.as_ref());
     let change = current.and_then(|p| if p.currency == c.currency { relative_change(p, c) } else { None });
     if change == Some(0.0) {
         let every = confirm_every_hours(snap.price_job.stale_days);
@@ -530,13 +530,13 @@ fn confirm_every_hours(stale_days: u32) -> i64 {
 /// months says so, and the price it repeats goes stale, as it should; its date never moves a
 /// confirmation back, and never lies in the future.
 fn confirmed_at(
-    last_checked: DateTime<Utc>,
-    stated: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    last_checked: Timestamp,
+    stated: Option<Timestamp>,
+    now: Timestamp,
     every_hours: i64,
-) -> Option<DateTime<Utc>> {
+) -> Option<Timestamp> {
     let at = stated.map_or(now, |t| t.min(now));
-    ((at - last_checked).num_hours() >= every_hours).then_some(at)
+    (at.duration_since(last_checked).as_hours() >= every_hours).then_some(at)
 }
 
 /// Notes on the price in effect that its source still shows the same figures. The stale
@@ -545,12 +545,12 @@ async fn confirm(
     tx: &mut Tx,
     model: &Obj<Model>,
     current: Option<&Price>,
-    stated: Option<DateTime<Utc>>,
+    stated: Option<Timestamp>,
     every_hours: i64,
     audit: &AuditEntry,
 ) -> ApiResult<()> {
     let Some((current, at)) =
-        current.and_then(|p| Some((p, confirmed_at(p.checked_at(), stated, Utc::now(), every_hours)?)))
+        current.and_then(|p| Some((p, confirmed_at(p.checked_at(), stated, Timestamp::now(), every_hours)?)))
     else {
         return Ok(());
     };
@@ -662,7 +662,7 @@ async fn resolve_proposal(st: &AdminState, p: &Principal, id: &str, approve: boo
             }
         }
         price.doc.status = PriceStatus::Active;
-        price.doc.effective_from = Utc::now();
+        price.doc.effective_from = Timestamp::now();
     } else {
         price.doc.status = PriceStatus::Rejected;
     }
@@ -785,7 +785,9 @@ async fn lease(
             return Ok(nothing(false));
         }
         let state = st.store.job_state(&req.job).await?;
-        let due = state.last_started_at.is_none_or(|t| Utc::now() - t >= chrono::Duration::minutes(5));
+        let due = state
+            .last_started_at
+            .is_none_or(|t| Timestamp::now().duration_since(t) >= jiff::SignedDuration::from_mins(5));
         if due {
             st.store.job_touch(&req.job).await?;
         }
@@ -824,7 +826,9 @@ async fn lease_retention(st: &AdminState, req: &LeaseRequest) -> ApiResult<Json<
         Some(open) => open,
         None => {
             let due = state.run_requested
-                || state.last_started_at.is_none_or(|t| Utc::now() - t >= chrono::Duration::hours(24));
+                || state
+                    .last_started_at
+                    .is_none_or(|t| Timestamp::now().duration_since(t) >= jiff::SignedDuration::from_hours(24));
             if !due {
                 return Ok(nothing(true));
             }
@@ -976,9 +980,8 @@ mod tests {
 
     #[test]
     fn a_confirmation_keeps_the_sources_date_and_its_spacing() {
-        use chrono::{Duration, TimeZone};
-        let now = Utc.with_ymd_and_hms(2026, 11, 6, 12, 0, 0).unwrap();
-        let hours_ago = |h| now - Duration::hours(h);
+        let now = "2026-11-06T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
+        let hours_ago = |h| now - jiff::SignedDuration::from_hours(h);
         // Spaced by the stale threshold: ten within it, and never closer than twelve hours.
         assert_eq!((confirm_every_hours(30), confirm_every_hours(1)), (72, 12));
         // No date from the source: read now.
@@ -990,7 +993,7 @@ mod tests {
         assert_eq!(confirmed_at(hours_ago(800), Some(hours_ago(790)), now, 72), None);
         // Never back, and never later than now.
         assert_eq!(confirmed_at(hours_ago(100), Some(hours_ago(200)), now, 72), None);
-        assert_eq!(confirmed_at(hours_ago(100), Some(now + Duration::hours(5)), now, 72), Some(now));
+        assert_eq!(confirmed_at(hours_ago(100), Some(now + jiff::SignedDuration::from_hours(5)), now, 72), Some(now));
     }
 
     #[test]
@@ -1069,7 +1072,7 @@ mod tests {
             variants,
             tiers: Vec::new(),
             windows: Vec::new(),
-            effective_from: Utc::now(),
+            effective_from: Timestamp::now(),
             source: PriceSource::Feed,
             status: PriceStatus::Active,
             evidence_url: String::new(),

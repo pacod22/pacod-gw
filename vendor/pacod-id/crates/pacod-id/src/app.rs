@@ -209,7 +209,7 @@ pub async fn maintain(st: &Shared) -> anyhow::Result<()> {
     if !st.store.job_lease(MAINTENANCE, &st.boot.instance_id, 3 * MAINTENANCE_EVERY.as_secs() as u32).await? {
         return Ok(());
     }
-    let rotation = keys::rotate(&st.store, st.boot.kek(), chrono::Utc::now()).await?;
+    let rotation = keys::rotate(&st.store, st.boot.kek(), crate::clock::Timestamp::now()).await?;
     if rotation != keys::Rotation::default() {
         tracing::info!(?rotation, "signing keys rotated");
         let _ = st

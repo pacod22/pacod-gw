@@ -148,7 +148,7 @@ pub async fn changes(st: &Shared, product: &str, after: i64) -> Result<(i64, Vec
         }
         let mut e = json!({
             "seq": r.try_get::<i64, _>("version")?,
-            "at": r.try_get::<chrono::DateTime<chrono::Utc>, _>("at")?,
+            "at": r.try_get::<crate::clock::Timestamp, _>("at")?,
             "kind": r.try_get::<String, _>("kind")?,
         });
         if let (Value::Object(payload), Value::Object(event)) = (r.try_get::<Value, _>("payload")?, &mut e) {

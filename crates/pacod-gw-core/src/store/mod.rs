@@ -17,7 +17,7 @@ pub mod probes;
 pub mod responses;
 mod tx;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use sqlx::Row as _;
 use sqlx::postgres::{PgPool, PgPoolOptions, PgRow};
@@ -56,8 +56,8 @@ pub struct Row {
     pub name: Option<String>,
     pub doc: serde_json::Value,
     pub version: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl Row {
@@ -69,8 +69,8 @@ impl Row {
             name: r.try_get("name")?,
             doc: r.try_get("doc")?,
             version: r.try_get("version")?,
-            created_at: r.try_get("created_at")?,
-            updated_at: r.try_get("updated_at")?,
+            created_at: r.try_get("created_at").map(crate::db_time::from_pg)?,
+            updated_at: r.try_get("updated_at").map(crate::db_time::from_pg)?,
         })
     }
 
@@ -177,8 +177,8 @@ impl ListCursor {
         let value = match sort {
             SortKey::Id => row.id.clone(),
             SortKey::Name => row.name.clone().unwrap_or_default(),
-            SortKey::Created => row.created_at.to_rfc3339(),
-            SortKey::Updated => row.updated_at.to_rfc3339(),
+            SortKey::Created => pacod_gw_logging::time_text::rfc3339(row.created_at),
+            SortKey::Updated => pacod_gw_logging::time_text::rfc3339(row.updated_at),
         };
         if sort == SortKey::Id {
             return value;
@@ -218,17 +218,17 @@ pub struct InstanceRow {
     pub hostname: String,
     pub software_version: String,
     pub applied_version: i64,
-    pub started_at: DateTime<Utc>,
-    pub heartbeat_at: DateTime<Utc>,
+    pub started_at: Timestamp,
+    pub heartbeat_at: Timestamp,
     /// The last time another running process presented this instance's id.
-    pub conflict_at: Option<DateTime<Utc>>,
+    pub conflict_at: Option<Timestamp>,
 }
 
 /// One entry of the audit log as returned by the API.
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct AuditRow {
     pub id: i64,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub actor: String,
     pub actor_kind: String,
     pub action: String,
@@ -306,7 +306,8 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
         let version: i64 = sqlx::query("SELECT version FROM config_head").fetch_one(&mut *tx).await?.try_get(0)?;
-        let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM config_objects ORDER BY id"))
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM config_objects ORDER BY id")))
             .fetch_all(&mut *tx)
             .await?
             .iter()
@@ -344,13 +345,16 @@ impl Store {
         let mut ids: Vec<&str> = changes.iter().map(|c| c.object_id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM config_objects WHERE id = ANY($1) ORDER BY id"))
-            .bind(&ids)
-            .fetch_all(&mut *tx)
-            .await?
-            .iter()
-            .map(Row::from_pg)
-            .collect::<Result<Vec<_>, _>>()?;
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM config_objects WHERE id = ANY($1) ORDER BY id"
+        )))
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?
+        .iter()
+        .map(Row::from_pg)
+        .collect::<Result<Vec<_>, _>>()?;
         tx.commit().await?;
         Ok(Some(Delta { version, changes, rows }))
     }
@@ -377,7 +381,8 @@ impl Store {
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<Row>, StoreError> {
-        let r = sqlx::query(&format!("SELECT {COLUMNS} FROM config_objects WHERE id = $1"))
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM config_objects WHERE id = $1")))
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
@@ -408,7 +413,8 @@ impl Store {
         let sql = format!(
             "SELECT {COLUMNS} FROM config_objects WHERE kind = $1 AND ($2::text IS NULL OR id > $2) AND {parent_sql} ORDER BY id LIMIT $3"
         );
-        let mut q = sqlx::query(&sql).bind(kind).bind(after_id).bind(limit);
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(kind).bind(after_id).bind(limit);
         if let Some(p) = parent_val {
             q = q.bind(p);
         }
@@ -447,7 +453,8 @@ impl Store {
         );
         let contains =
             filter.name_contains.as_deref().map(|q| q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        let mut q = sqlx::query(&sql)
+        // AssertSqlSafe: only constants and literals of this function are formatted in; values are bound.
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(kind)
             .bind(cursor.map(|c| c.value.clone()))
             .bind(cursor.map(|c| c.id.clone()))
@@ -471,12 +478,12 @@ impl Store {
         &self,
         token_hash: &[u8],
         user_id: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<(), StoreError> {
         sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
             .bind(token_hash)
             .bind(user_id)
-            .bind(expires_at)
+            .bind(crate::db_time::to_pg(expires_at))
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -515,7 +522,7 @@ impl Store {
         purpose: TokenPurpose,
         user_id: &str,
         email: &str,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM account_tokens WHERE user_id = $1 AND purpose = $2")
@@ -530,7 +537,7 @@ impl Store {
         .bind(purpose.as_str())
         .bind(user_id)
         .bind(email)
-        .bind(expires_at)
+        .bind(crate::db_time::to_pg(expires_at))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -607,7 +614,7 @@ impl Store {
             .map(|r| {
                 Ok(AuditRow {
                     id: r.try_get("id")?,
-                    at: r.try_get("at")?,
+                    at: r.try_get("at").map(crate::db_time::from_pg)?,
                     actor: r.try_get("actor")?,
                     actor_kind: r.try_get("actor_kind")?,
                     action: r.try_get("action")?,

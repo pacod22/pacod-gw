@@ -2,7 +2,7 @@
 //! bindings. Functions that take a connection run inside the caller's transaction, which holds
 //! `authz_head` (see `lock_head`) whenever it changes bindings.
 
-use chrono::{DateTime, Utc};
+use crate::clock::Timestamp;
 use pacod_id_authz::{ORGANISATION, PLATFORM, ScopeRef};
 use sqlx::{PgConnection, Row};
 
@@ -29,7 +29,7 @@ pub struct BindingRow {
     pub scope_id: String,
     pub source: String,
     pub created_by: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl BindingRow {
@@ -220,7 +220,7 @@ pub struct CatalogRow {
     pub product: String,
     pub version: i64,
     pub manifest: serde_json::Value,
-    pub pushed_at: DateTime<Utc>,
+    pub pushed_at: Timestamp,
 }
 
 impl Store {
@@ -493,8 +493,8 @@ pub struct InvitationRow {
     pub invited_by: String,
     pub emailed: bool,
     pub labels: serde_json::Value,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 impl InvitationRow {
@@ -503,7 +503,7 @@ impl InvitationRow {
     }
 
     pub fn expired(&self) -> bool {
-        self.expires_at <= Utc::now()
+        self.expires_at <= Timestamp::now()
     }
 
     fn from_row(r: &sqlx::postgres::PgRow) -> Result<Self, StoreError> {
@@ -533,7 +533,7 @@ pub struct InvitationWrite<'a> {
     pub invited_by: &'a str,
     pub emailed: bool,
     pub labels: &'a serde_json::Value,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// One pending invitation per address and scope: a new one replaces the old, whose link stops
@@ -633,7 +633,7 @@ pub async fn invitation_renew(
     token_hash: &[u8],
     invited_by: &str,
     emailed: bool,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 ) -> Result<InvitationRow, StoreError> {
     let r = sqlx::query(
         "UPDATE invitations SET token_hash = $2, invited_by = $3, emailed = $4, created_at = now(), expires_at = $5

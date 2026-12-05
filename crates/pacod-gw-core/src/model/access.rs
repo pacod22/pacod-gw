@@ -1,6 +1,6 @@
 //! Console users, admin tokens and roles (concept section 5.4).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ pub struct AdminToken {
     #[serde(default)]
     pub hint: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     #[serde(default)]
     pub status: Status,
 }

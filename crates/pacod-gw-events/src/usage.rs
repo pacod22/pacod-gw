@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -133,7 +133,7 @@ impl Usage {
 pub struct UsageEvent {
     // identity
     pub id: Uuid,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub instance_id: String,
 
     // scope
@@ -295,7 +295,7 @@ impl UsageEvent {
     pub fn new(id: Uuid, instance_id: impl Into<String>) -> Self {
         Self {
             id,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             instance_id: instance_id.into(),
             organisation_id: String::new(),
             workspace_id: String::new(),

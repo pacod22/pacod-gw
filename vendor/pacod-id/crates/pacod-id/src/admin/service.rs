@@ -2,12 +2,12 @@
 //! belongs to the platform or an organisation; whoever administers that scope for their product
 //! (or holds `id.service_accounts.manage` there) manages it. A token's secret is shown once.
 
+use crate::clock::Timestamp;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
-use chrono::{DateTime, Utc};
 use pacod_id_authz::ScopeRef;
 use serde::Deserialize;
 use serde_json::json;
@@ -182,7 +182,7 @@ async fn list_tokens(State(st): State<Shared>, actor: Actor, Path(id): Path<Stri
 #[serde(deny_unknown_fields)]
 struct NewToken {
     #[serde(default)]
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
 }
 
 async fn create_token(
@@ -195,7 +195,7 @@ async fn create_token(
     if sa.status != "active" {
         return Err(ApiError::conflict("the service account is disabled").with_details(json!({ "code": "disabled" })));
     }
-    if body.expires_at.is_some_and(|e| e <= Utc::now()) {
+    if body.expires_at.is_some_and(|e| e <= Timestamp::now()) {
         return Err(ApiError::invalid("the expiry is in the past").with_details(json!({ "code": "bad_expiry" })));
     }
     let token_id = tokens::new_id("stk");
