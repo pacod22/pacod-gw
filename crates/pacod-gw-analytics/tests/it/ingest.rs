@@ -149,8 +149,16 @@ async fn every_field_of_an_event_survives_storage() {
         .select("SELECT name FROM system.columns WHERE database = currentDatabase() AND table = 'usage_events' ORDER BY position")
         .await;
     let columns: Vec<&str> = columns.iter().map(|row| row["name"].as_str().expect("name")).collect();
-    let event_json = serde_json::to_value(&event).expect("json");
-    let fields: Vec<&str> = event_json.as_object().expect("flat object").keys().map(String::as_str).collect();
+    // The broker ticket is the one exception, in two ways. An event leaves it out of its JSON
+    // when empty and every read but `broker_ticket=only` leaves it out (so full_event() has
+    // none, and the round trips above can compare whole events); the event here quotes one.
+    // And migration 0014 added its column last, while the field sits beside audit_id: inserts
+    // are JSONEachRow, matched by name, so only the order of this list differs.
+    let ticketed = UsageEvent { broker_ticket: "tkt_01JABC".into(), ..event.clone() };
+    let event_json = serde_json::to_value(&ticketed).expect("json");
+    let mut fields: Vec<&str> = event_json.as_object().expect("flat object").keys().map(String::as_str).collect();
+    fields.retain(|f| *f != "broker_ticket");
+    fields.push("broker_ticket");
     assert_eq!(columns, fields);
 }
 
