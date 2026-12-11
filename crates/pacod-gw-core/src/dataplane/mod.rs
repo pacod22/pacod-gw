@@ -56,6 +56,9 @@ pub struct Gw {
     pub tool_spool: Spool,
     /// Tool servers' egress policy and client. `None` in the minimal gateway.
     pub tools: Option<Arc<crate::tools::hub::ToolHub>>,
+    /// Checks the tokens of the people calls are made for, and tells tool servers who they are.
+    /// `None` without pacod-id, and in the minimal gateway.
+    pub people: Option<Arc<crate::people::People>>,
     pub live: Arc<LiveStats>,
     pub limits: Arc<LimitEngine>,
     pub tracer: Tracer,
@@ -126,6 +129,7 @@ impl Gw {
             audit_spool: Spool::disabled(),
             tool_spool: Spool::disabled(),
             tools: None,
+            people: None,
             live: Arc::new(LiveStats::default()),
             limits: Arc::new(LimitEngine::local()),
             tracer: Tracer::disabled(),
@@ -282,6 +286,7 @@ fn routes() -> Router<Arc<Gw>> {
         .route("/readyz", get(readyz))
         .route("/proxy/{provider}", any(proxy::handle))
         .route("/proxy/{provider}/{*rest}", any(proxy::handle))
+        .route("/.well-known/jwks.json", get(mcp::keys))
         .route("/mcp", post(mcp::handle))
         .route("/mcp/{bundle}", post(mcp::handle_bundle))
         .route("/a2a/{name}", post(a2a::call).get(a2a::card))

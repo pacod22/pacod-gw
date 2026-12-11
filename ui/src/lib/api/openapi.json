@@ -20984,6 +20984,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "user_token_audiences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -21000,7 +21006,8 @@
           "inspect",
           "status",
           "tool_bundles",
-          "agents"
+          "agents",
+          "user_token_audiences"
         ],
         "description": "An object as the API returns it: the common columns plus the resource's view."
       },
@@ -21147,6 +21154,14 @@
               "type": "string"
             },
             "description": "The workspace's registered agents the key speaks for. One: all its calls are that\nagent's. Several: each call names one (`x-gw-agent-id`). Empty: none.",
+            "default": []
+          },
+          "user_token_audiences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The audiences of the access tokens the key may send in `x-gw-user-token`, for example\n`pacod-api`: an application that signs people in with pacod-id says so whom a tool call\nis made for, and the gateway tells the tool servers that ask for it. Empty: none, and a\ncall that carries a token is refused.",
             "default": []
           }
         },
@@ -21688,6 +21703,12 @@
               "type": "string"
             }
           },
+          "user_token_audiences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "secret": {
             "type": "string",
             "description": "The full key. It cannot be shown again."
@@ -21708,6 +21729,7 @@
           "status",
           "tool_bundles",
           "agents",
+          "user_token_audiences",
           "secret"
         ],
         "description": "A key together with its secret. Returned once, when the key is created or rotated."
@@ -33502,6 +33524,11 @@
             },
             "description": "The organisation's workspaces whose callers may use the server. Unset: every workspace.\nA workspace's bundles can grant only the servers it is let into here."
           },
+          "identify_users": {
+            "type": "boolean",
+            "description": "Whether the gateway tells the server whom a call is made for, when the caller's\napplication sent that person's token with it (`x-gw-user-token`): in a signed statement,\n`x-gw-user-statement`, which names the person by their id at pacod-id. Off: the server\nlearns nothing of people.",
+            "default": false
+          },
           "status": {
             "$ref": "#/components/schemas/Status",
             "default": "active"
@@ -33630,6 +33657,11 @@
               "type": "string"
             },
             "description": "The organisation's workspaces whose callers may use the server. Unset: every workspace.\nA workspace's bundles can grant only the servers it is let into here."
+          },
+          "identify_users": {
+            "type": "boolean",
+            "description": "Whether the gateway tells the server whom a call is made for, when the caller's\napplication sent that person's token with it (`x-gw-user-token`): in a signed statement,\n`x-gw-user-statement`, which names the person by their id at pacod-id. Off: the server\nlearns nothing of people.",
+            "default": false
           },
           "status": {
             "$ref": "#/components/schemas/Status",

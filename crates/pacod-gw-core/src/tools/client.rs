@@ -58,6 +58,15 @@ pub struct Target<'a> {
     pub max_bytes: usize,
 }
 
+/// The headers one tool call has of its own.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct With<'a> {
+    /// `Mcp-Param-*`, which only the 2026-07-28 revision has.
+    pub params: &'a [(String, String)],
+    /// Whom the call is made for (`crate::people`), in either revision.
+    pub statement: Option<&'a str>,
+}
+
 /// How a request reaches the server: statelessly, or within a session of the 2025-11-25
 /// revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,11 +155,10 @@ impl ToolClient {
         method: &str,
         params: Value,
     ) -> Result<Answer, ClientError> {
-        self.call_with(target, link, id, method, params, &[]).await
+        self.call_with(target, link, id, method, params, With::default()).await
     }
 
-    /// [`Self::call`] with headers of its own: a tool call's `Mcp-Param-*`, which only the
-    /// 2026-07-28 revision has.
+    /// [`Self::call`] with headers of its own.
     pub async fn call_with(
         &self,
         target: &Target<'_>,
@@ -158,7 +166,7 @@ impl ToolClient {
         id: Option<u64>,
         method: &str,
         params: Value,
-        extra: &[(String, String)],
+        with: With<'_>,
     ) -> Result<Answer, ClientError> {
         // The policy of this instance, now: the address was checked when it was saved, perhaps
         // on another instance and under another list.
@@ -195,7 +203,7 @@ impl ToolClient {
                 if let Some(name) = name {
                     headers.insert("mcp-name", header_value(name));
                 }
-                for (name, value) in extra {
+                for (name, value) in with.params {
                     if let Ok(name) = HeaderName::from_bytes(name.as_bytes()) {
                         headers.insert(name, header_value(value));
                     }
@@ -211,6 +219,11 @@ impl ToolClient {
                     }
                 }
             }
+        }
+        if let Some(statement) = with.statement {
+            let mut value = HeaderValue::from_str(statement).map_err(|_| ClientError::Malformed("statement".into()))?;
+            value.set_sensitive(true);
+            headers.insert(crate::people::STATEMENT_HEADER, value);
         }
         let exchange = async {
             let resp = self.http.post(target.url).headers(headers).json(&body).send().await.map_err(|e| {

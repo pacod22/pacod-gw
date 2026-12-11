@@ -1650,7 +1650,7 @@ These are behaviours of a LiteLLM proxy that applications come to rely on, some 
 
 OIDC sign-in (TEN-03) was built ahead of the rest of P2, through pacod-id: the gateway's cutover brought the core's OIDC mode, the facades and the outbox, export, import, rollback and finalize, the console's BFF, and pacod-id in compose and Helm. Of that phase's "done when" list, an upgrade from the previous release has not been tested and no signed release exists yet; revocation was measured on the development stack only.
 
-Tools and agents were built ahead of their phases too, on your decision of 2026-11-08: the MCP governance set of P2 (ING-13, MCP-01 to MCP-04, MCP-08 pass-through, MCP-10, MCP-13, MCP-14), registered agents (MCP-15 without iteration budgets) and the A2A proxy of P3 (ING-14), with static credentials only and in the full gateway only (runbook section 21). Per-user credentials and OAuth (MCP-06, MCP-07), delegated agent identity (TEN-05), CEL constraints on arguments (MCP-02), the brokered tool loop (MCP-08) and server-initiated requests (MCP-05) are not built.
+Tools and agents were built ahead of their phases too, on your decision of 2026-11-08: the MCP governance set of P2 (ING-13, MCP-01 to MCP-04, MCP-08 pass-through, MCP-10, MCP-13, MCP-14), registered agents (MCP-15 without iteration budgets) and the A2A proxy of P3 (ING-14), with static credentials only and in the full gateway only (runbook section 21). Of MCP-06, the person behind a call is told to the tool servers that ask (runbook section 21.5). Per-user credentials and OAuth (the rest of MCP-06, MCP-07), delegated agent identity (TEN-05), CEL constraints on arguments (MCP-02), the brokered tool loop (MCP-08) and server-initiated requests (MCP-05) are not built.
 
 ### 19.2 Build order inside P1
 
@@ -1674,7 +1674,7 @@ A feature is listed under the phase where it first appears. Notes explain partia
 | Policy | POL-03, POL-04, POL-06 (dry run, versions) | POL-02, POL-07, POL-08 | POL-01, POL-05, POL-09 |
 | Quota | QTA-01, QTA-02, QTA-03, QTA-05, QTA-07, QTA-09 | QTA-04, QTA-06, QTA-08, QTA-10 | – |
 | Guards | – | GRD-01, GRD-02, GRD-03, GRD-06, GRD-14, GRD-15 | GRD-04, GRD-05, GRD-07, GRD-08, GRD-09, GRD-10, GRD-11, GRD-12, GRD-13 |
-| MCP | – | MCP-01, MCP-02 (allow and deny lists), MCP-03, MCP-04 (no session needed), MCP-08 (pass-through), MCP-10, MCP-13 (size and content kinds), MCP-14, MCP-15 (without iteration budgets) | MCP-02 (CEL argument constraints), MCP-05, MCP-06, MCP-07, MCP-08 (brokered loop), MCP-09, MCP-11, MCP-12, MCP-13 (field filtering), MCP-15 (iteration budgets) |
+| MCP | – | MCP-01, MCP-02 (allow and deny lists), MCP-03, MCP-04 (no session needed), MCP-06 (who a call is made for), MCP-08 (pass-through), MCP-10, MCP-13 (size and content kinds), MCP-14, MCP-15 (without iteration budgets) | MCP-02 (CEL argument constraints), MCP-05, MCP-06 (per-user credentials), MCP-07, MCP-08 (brokered loop), MCP-09, MCP-11, MCP-12, MCP-13 (field filtering), MCP-15 (iteration budgets) |
 | Broker | BRK-01, BRK-02, BRK-03, BRK-04 (passive), BRK-05, BRK-10, BRK-13 (model lists) | – | BRK-06, BRK-07, BRK-08, BRK-09, BRK-11, BRK-12 |
 | Ledger | LED-01, LED-02, LED-03, LED-04, LED-05 (CSV), LED-06, LED-08 | – | LED-07 |
 | Observability | OBS-01, OBS-02, OBS-03, OBS-05, OBS-06 | – | OBS-04 |

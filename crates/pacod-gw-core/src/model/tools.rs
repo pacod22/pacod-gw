@@ -51,6 +51,12 @@ pub struct ToolServer {
     /// A workspace's bundles can grant only the servers it is let into here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspaces: Option<Vec<String>>,
+    /// Whether the gateway tells the server whom a call is made for, when the caller's
+    /// application sent that person's token with it (`x-gw-user-token`): in a signed statement,
+    /// `x-gw-user-statement`, which names the person by their id at pacod-id. Off: the server
+    /// learns nothing of people.
+    #[serde(default)]
+    pub identify_users: bool,
     #[serde(default)]
     pub status: Status,
 }

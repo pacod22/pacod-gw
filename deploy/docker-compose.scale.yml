@@ -45,7 +45,7 @@ services:
       SERVICE_NAME: gw-gateway-1
       PGW_ROLE: gateway
       PGW_INSTANCE_ID: gateway-1
-      # The data plane never calls pacod-id: it gets no client secret.
+      # Without it the data plane takes no user tokens (runbook section 21.5) and needs no pacod-id.
       PGW_ID_CLIENT_SECRET: ""
     volumes: !override
       - gw-spool-1:/var/lib/pacod-gw/spool
@@ -60,7 +60,7 @@ services:
       SERVICE_NAME: gw-gateway-2
       PGW_ROLE: gateway
       PGW_INSTANCE_ID: gateway-2
-      # The data plane never calls pacod-id: it gets no client secret.
+      # Without it the data plane takes no user tokens (runbook section 21.5) and needs no pacod-id.
       PGW_ID_CLIENT_SECRET: ""
     volumes: !override
       - gw-spool-2:/var/lib/pacod-gw/spool

@@ -17,6 +17,7 @@ use super::{
 use crate::bootstrap::BrokerLink;
 use crate::limits::Subjects;
 use crate::model::{ResultLimits, ToolBundle};
+use crate::people::Said;
 use crate::telemetry::metrics;
 use crate::tools::client::{ClientError, LEGACY, MODERN};
 use crate::tools::grant::{self, Granted};
@@ -194,8 +195,11 @@ async fn tools_call(call: &Call<'_>, req: &Value, bundle: Option<&str>) -> Respo
         ));
     };
     let headers = pin::header_params(&g.pin.definition).map(|p| pin::param_headers(&p, &arguments)).unwrap_or_default();
+    let statement = statement(call, g);
     let sent = Instant::now();
-    let outcome = hub.call_tool(g.server, &call.caller.workspace.id, &g.pin.tool, arguments, &headers).await;
+    let outcome = hub
+        .call_tool(g.server, &call.caller.workspace.id, &g.pin.tool, arguments, &headers, statement.as_deref())
+        .await;
     let r = pending.record();
     r.upstream_ms = sent.elapsed().as_secs_f32() * 1000.0;
     r.http_status = 200;
@@ -236,6 +240,24 @@ async fn tools_call(call: &Call<'_>, req: &Value, bundle: Option<&str>) -> Respo
     let outcome = if pending.record().status == status::OK { "answered" } else { "failed" };
     metrics::record_mcp("tools/call", outcome);
     pending.finish(answer)
+}
+
+/// Whom the call is made for, for a tool server that is told: nothing when the caller did not
+/// say, and nothing to a server without a credential, which the statement would be tied to.
+fn statement(call: &Call<'_>, g: &Granted<'_>) -> Option<String> {
+    let person = call.person.as_ref().filter(|_| g.server.doc.identify_users)?;
+    let workspace = &call.caller.workspace;
+    let credential = g.server.credential_for(&workspace.id)?;
+    Some(call.gw.people.as_ref()?.statement(
+        person,
+        &Said {
+            server: &g.server.doc.url,
+            credential: credential.value.as_str(),
+            organisation: &workspace.organisation_id,
+            workspace: &workspace.id,
+            agent: call.caller.agent.as_ref().map(|a| a.doc.name.as_str()),
+        },
+    ))
 }
 
 async fn broker_call(call: &Call<'_>, req: &Value, link: &BrokerLink, name: &str, arguments: &Value) -> Response {
