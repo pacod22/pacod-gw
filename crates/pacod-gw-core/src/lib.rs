@@ -22,6 +22,7 @@ pub mod mgmt;
 pub mod model;
 pub mod params;
 pub mod params_schema;
+pub mod people;
 pub mod plugins;
 pub mod relay;
 pub mod resolve;

@@ -60,6 +60,7 @@ pub(super) fn check_auth(auth: &mut crate::model::ToolAuth) -> ApiResult<()> {
         || header.starts_with("content-")
         || header.starts_with("mcp-")
         || header.starts_with("a2a-")
+        || header.starts_with("x-gw-user-")
     {
         return Err(ApiError::invalid(format!(
             "auth.header: {header:?} cannot carry the credential; use authorization or a header of the server's own"

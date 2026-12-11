@@ -6,6 +6,7 @@ pub mod digest;
 pub mod envelope;
 pub mod keys;
 pub mod password;
+pub mod statement;
 
 use ring::rand::{SecureRandom, SystemRandom};
 

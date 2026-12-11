@@ -96,6 +96,7 @@ pacod-gw-testkit.workspace = true
 # pacod-id in process, for the tests in OIDC mode (never in a shipped binary).
 pacod-id.workspace = true
 pacod-id-authz = { workspace = true, features = ["vectors"] }
+pacod-id-jose.workspace = true
 criterion = { version = "0.8", default-features = false }
 insta.workspace = true
 proptest.workspace = true

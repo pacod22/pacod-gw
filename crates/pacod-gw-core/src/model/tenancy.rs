@@ -214,6 +214,10 @@ pub struct ApiKey {
     /// registered agent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
+    /// The audiences of the access tokens the key may send in `x-gw-user-token`, to say whom a
+    /// tool call is made for. Empty: none, and a call that carries a token is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_token_audiences: Vec<String>,
 }
 
 pub fn all_modes() -> Vec<Mode> {

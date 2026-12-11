@@ -48,6 +48,7 @@ pacod-broker-client = { path = "vendor/pacod-broker/crates/pacod-broker-client" 
 # every source of model data is read with it.
 pacod-agg-catalog = { path = "vendor/pacod-aggregator/crates/pacod-agg-catalog" }
 pacod-id = { path = "vendor/pacod-id/crates/pacod-id" }
+pacod-id-jose = { path = "vendor/pacod-id/crates/pacod-id-jose" }
 
 anyhow = "1"
 arc-swap = "1"

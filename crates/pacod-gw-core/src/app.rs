@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::Context;
 use axum::Router;
 use axum::routing::get;
+use pacod_id_client::AuthzCache;
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -190,6 +191,26 @@ impl App {
             &mut tasks,
         )?;
 
+        // --- pacod-id: one copy of its feed per process, whichever of the two needs it ---
+        let mut people_at_id = None;
+        let mut management_identity = None;
+        if let AuthMode::Oidc(settings) = &boot.auth {
+            let cache = if boot.role.serves_management() {
+                let id = crate::identity::Identity::start(settings.clone(), shutdown.subscribe());
+                let cache = id.cache.clone();
+                management_identity = Some(id);
+                Some(cache)
+            } else if settings.client_secret.is_empty() {
+                tracing::info!("no PGW_ID_CLIENT_SECRET: this instance takes no user tokens (x-gw-user-token)");
+                None
+            } else {
+                Some(AuthzCache::spawn(crate::identity::client(settings), shutdown.subscribe()))
+            };
+            if let Some(cache) = cache.filter(|_| boot.role.serves_data_plane()) {
+                people_at_id = crate::people::People::new(settings.clone(), cache, &boot.keks);
+            }
+        }
+
         let gw = Arc::new(Gw {
             boot: boot.clone(),
             config: config.clone(),
@@ -198,6 +219,7 @@ impl App {
             audit_spool: audit_spool.clone(),
             tool_spool: tool_spool.clone(),
             tools: Some(tools.clone()),
+            people: people_at_id,
             live: live.clone(),
             limits: limits.clone(),
             tracer,
@@ -407,16 +429,11 @@ impl App {
                 started_at: jiff::Timestamp::now(),
                 feed: tokio::sync::broadcast::channel(256).0,
                 catalog: Arc::new(mgmt::catalog::SyncState::new(egress.clone()).context("the model-data client")?),
-                identity: match &boot.auth {
-                    AuthMode::Oidc(settings) => {
-                        let id = crate::identity::Identity::start(settings.clone(), shutdown.subscribe());
-                        id.report_applied(store.clone(), boot.instance_id.clone(), shutdown.subscribe());
-                        id.run_outbox(store.clone(), config.clone(), shutdown.subscribe());
-                        id.run_deletions(store.clone(), shutdown.subscribe());
-                        Some(id)
-                    }
-                    AuthMode::Local => None,
-                },
+                identity: management_identity.inspect(|id| {
+                    id.report_applied(store.clone(), boot.instance_id.clone(), shutdown.subscribe());
+                    id.run_outbox(store.clone(), config.clone(), shutdown.subscribe());
+                    id.run_deletions(store.clone(), shutdown.subscribe());
+                }),
             };
             tasks.push(tokio::spawn(mgmt::upkeep::run(state.clone(), shutdown.subscribe())));
             tasks.push(tokio::spawn(mgmt::monitoring::watch_health(state.clone(), shutdown.subscribe())));

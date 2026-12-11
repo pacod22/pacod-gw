@@ -96,6 +96,30 @@ impl GwError {
         Self::new(StatusCode::FORBIDDEN, "agent_disabled", format!("the agent {name} is disabled"))
     }
 
+    /// The token of the person a call is made for (`x-gw-user-token`) has expired. A code of its
+    /// own: an application gets a new one and tries once more.
+    pub fn user_token_expired() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "user_token_expired", "the user token has expired")
+    }
+
+    /// The token of the person a call is made for is no good, and a new one would be none either.
+    pub fn user_token_invalid() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "user_token_invalid",
+            "the user token is not valid here, or the person's session has ended",
+        )
+    }
+
+    /// pacod-id cannot say, or has not said lately, whether a person's session still stands.
+    pub fn identity_unavailable() -> Self {
+        Self {
+            retryable: true,
+            retry_after_seconds: Some(5),
+            ..Self::new(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable", "the user token cannot be checked now")
+        }
+    }
+
     /// Proxy mode: a call the gateway cannot check against the workspace's grants may not use
     /// the installation's shared credential.
     pub fn own_credential_required(message: impl Into<String>) -> Self {

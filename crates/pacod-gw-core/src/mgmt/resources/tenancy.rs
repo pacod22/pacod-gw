@@ -325,6 +325,12 @@ pub struct KeyInput {
     /// agent's. Several: each call names one (`x-gw-agent-id`). Empty: none.
     #[serde(default)]
     pub agents: Vec<String>,
+    /// The audiences of the access tokens the key may send in `x-gw-user-token`, for example
+    /// `pacod-api`: an application that signs people in with pacod-id says so whom a tool call
+    /// is made for, and the gateway tells the tool servers that ask for it. Empty: none, and a
+    /// call that carries a token is refused.
+    #[serde(default)]
+    pub user_token_audiences: Vec<String>,
 }
 
 /// An API key as the API returns it. The secret is not part of it.
@@ -348,6 +354,15 @@ pub struct KeyView {
     pub previous_secret_valid_until: Option<Timestamp>,
     pub tool_bundles: Vec<String>,
     pub agents: Vec<String>,
+    pub user_token_audiences: Vec<String>,
+}
+
+/// Audiences a key may send user tokens for at most: each is tried in turn.
+const MAX_AUDIENCES: usize = 4;
+
+/// Whether this reads as the audience of an access token: one word of printable characters.
+fn is_audience(a: &str) -> bool {
+    (1..=100).contains(&a.len()) && a.chars().all(|c| c.is_ascii_graphic())
 }
 
 fn validate_key(input: &KeyInput, snap: &Snapshot, workspace: &str) -> ApiResult<()> {
@@ -358,6 +373,12 @@ fn validate_key(input: &KeyInput, snap: &Snapshot, workspace: &str) -> ApiResult
     let agents = snap.workspaces.get(workspace).map(|w| &w.agents);
     if let Some(a) = input.agents.iter().find(|a| agents.is_none_or(|all| !all.contains_key(*a))) {
         return Err(ApiError::invalid(format!("agents: the workspace has no agent \"{a}\"")));
+    }
+    if input.user_token_audiences.len() > MAX_AUDIENCES {
+        return Err(ApiError::invalid(format!("user_token_audiences: at most {MAX_AUDIENCES}")));
+    }
+    if let Some(a) = input.user_token_audiences.iter().find(|a| !is_audience(a)) {
+        return Err(ApiError::invalid(format!("user_token_audiences: {a:?} is not an audience, such as pacod-api")));
     }
     if let Some(class) = input.rate_class.as_deref().filter(|c| !c.is_empty())
         && !snap.rate_classes.contains_key(class)
@@ -413,6 +434,7 @@ impl Resource for ApiKey {
             expires_at: input.expires_at,
             tool_bundles: input.tool_bundles,
             agents: input.agents,
+            user_token_audiences: input.user_token_audiences,
             ..existing.doc.clone()
         })
     }
@@ -435,6 +457,7 @@ impl Resource for ApiKey {
             previous_secret_valid_until: d.prev_valid_until.filter(|t| *t > Timestamp::now()),
             tool_bundles: d.tool_bundles.clone(),
             agents: d.agents.clone(),
+            user_token_audiences: d.user_token_audiences.clone(),
         }
     }
 }
@@ -494,6 +517,7 @@ async fn create_key(
         status: KeyStatus::Active,
         tool_bundles: input.tool_bundles,
         agents: input.agents,
+        user_token_audiences: input.user_token_audiences,
     };
     let mut tx = st.store.begin().await?;
     let row = tx

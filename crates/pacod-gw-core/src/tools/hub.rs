@@ -15,7 +15,7 @@ use pacod_gw_events::egress::EgressPolicy;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::client::{Answer, ClientError, Link, ToolClient};
+use super::client::{Answer, ClientError, Link, ToolClient, With};
 use crate::model::SessionMode;
 use crate::snapshot::ToolServerRt;
 
@@ -38,8 +38,12 @@ impl ToolHub {
         Ok(Self { client: ToolClient::new(egress.clone())?, egress, links: Mutex::default() })
     }
 
-    /// Calls `tool` of a server for a workspace, with its own `Mcp-Param-*` headers, and returns
-    /// the server's answer; the revision it speaks is the answer's link.
+    /// Calls `tool` of a server for a workspace, with its own `Mcp-Param-*` headers and, when the
+    /// server is told, the gateway's `statement` of whom the call is made for; returns the
+    /// server's answer, with the revision it speaks as the answer's link.
+    ///
+    /// What is kept for the next call, which may be another person's, is how the server is
+    /// reached alone: the statement goes with this call and no other.
     pub async fn call_tool(
         &self,
         server: &ToolServerRt,
@@ -47,6 +51,7 @@ impl ToolHub {
         tool: &str,
         arguments: Value,
         headers: &[(String, String)],
+        statement: Option<&str>,
     ) -> Result<(Answer, Link), ClientError> {
         let target = server.target(Some(workspace), server.doc.result.max_bytes as usize);
         let key = LinkKey {
@@ -68,7 +73,8 @@ impl ToolHub {
                     link
                 }
             };
-            match self.client.call_with(&target, &link, Some(1), "tools/call", params.clone(), headers).await {
+            let with = With { params: headers, statement };
+            match self.client.call_with(&target, &link, Some(1), "tools/call", params.clone(), with).await {
                 Ok(answer) => return Ok((answer, link)),
                 // The server forgot the session (a restart): nothing was done, so once more.
                 Err(ClientError::SessionGone) if attempt == 0 => {

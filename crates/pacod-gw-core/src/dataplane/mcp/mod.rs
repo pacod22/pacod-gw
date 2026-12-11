@@ -46,6 +46,7 @@ use super::client_ip::ClientIp;
 use super::common::GatewayParams;
 use super::errors::Envelope;
 use crate::crypto::digest::arguments_hmac;
+use crate::people::{self, Person};
 use crate::tools::client::{LEGACY, MODERN};
 
 /// JSON-RPC's own error codes, and those of the 2026-07-28 revision.
@@ -196,6 +197,8 @@ fn check_modern(headers: &HeaderMap, req: &Value) -> Result<(), (i64, String, Op
 struct Call<'a> {
     gw: &'a Gw,
     caller: &'a Caller,
+    /// The person it is made for, whose token the caller's application sent.
+    person: Option<Person>,
     headers: &'a HeaderMap,
     era: Era,
     started: Instant,
@@ -212,6 +215,10 @@ impl Call<'_> {
         r.key_id = self.caller.key.id.clone();
         // The agent is the caller's registered one, if it has one; `identify` checked the header.
         GatewayParams::from_headers(self.headers).unwrap_or_default().attribute_tool(self.caller, &mut r);
+        // What pacod-id vouched for wins over what the caller says in `x-gw-user-id`.
+        if let Some(person) = &self.person {
+            r.user_id = person.sub.clone();
+        }
         r.protocol = protocol::MCP.into();
         r.protocol_version = match self.era {
             Era::Modern => MODERN.to_owned(),
@@ -279,6 +286,14 @@ impl Drop for Pending<'_> {
     }
 }
 
+/// `/.well-known/jwks.json`: the public keys of the statements tool servers get (`crate::people`).
+pub async fn keys(State(gw): State<Arc<Gw>>) -> Response {
+    match &gw.people {
+        Some(people) => Json(people.keys().clone()).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "this gateway signs nothing" }))).into_response(),
+    }
+}
+
 pub async fn handle(State(gw): State<Arc<Gw>>, ClientIp(client): ClientIp, req: Request) -> Response {
     serve(&gw, client, req, None).await
 }
@@ -303,6 +318,13 @@ async fn serve(gw: &Gw, client: std::net::IpAddr, req: Request, bundle: Option<S
     if gw.tools.is_none() && gw.boot.broker.is_none() {
         return (StatusCode::NOT_FOUND, Json(json!({ "error": "this gateway serves no tools" }))).into_response();
     }
+    // With a token that is no good the call is refused, never made for nobody instead: the caller
+    // would take the answer for the person's.
+    let person =
+        match people::of_request(gw.people.as_deref(), &parts.headers, &caller.key.doc.user_token_audiences).await {
+            Ok(person) => person,
+            Err(e) => return e.response(Envelope::Gateway, ""),
+        };
     let limit = gw.boot.max_body_bytes;
     let bytes = match http_body_util::Limited::new(body, limit).collect().await {
         Ok(c) => c.to_bytes(),
@@ -319,7 +341,8 @@ async fn serve(gw: &Gw, client: std::net::IpAddr, req: Request, bundle: Option<S
         }
     };
     let era = era_of(&parts.headers, &req);
-    let call = Call { gw, caller: &caller, headers: &parts.headers, era, started, request_bytes: bytes.len() as u64 };
+    let request_bytes = bytes.len() as u64;
+    let call = Call { gw, caller: &caller, person, headers: &parts.headers, era, started, request_bytes };
     if era == Era::Modern
         && let Err((code, why, data)) = check_modern(&parts.headers, &req)
     {

@@ -2078,6 +2078,7 @@ dependencies = [
  "pacod-id",
  "pacod-id-authz",
  "pacod-id-client",
+ "pacod-id-jose",
  "parking_lot",
  "pin-project-lite",
  "proptest",

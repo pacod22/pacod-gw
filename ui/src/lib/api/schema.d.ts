@@ -3770,6 +3770,7 @@ export interface components {
             previous_secret_valid_until?: string | null;
             tool_bundles: string[];
             agents: string[];
+            user_token_audiences: string[];
         };
         /**
          * @description A processing mode of the data plane.
@@ -3844,6 +3845,14 @@ export interface components {
              * @default []
              */
             agents: string[];
+            /**
+             * @description The audiences of the access tokens the key may send in `x-gw-user-token`, for example
+             *     `pacod-api`: an application that signs people in with pacod-id says so whom a tool call
+             *     is made for, and the gateway tells the tool servers that ask for it. Empty: none, and a
+             *     call that carries a token is refused.
+             * @default []
+             */
+            user_token_audiences: string[];
         };
         /** @description What a change would do. Nothing was changed. */
         DryRun3: {
@@ -4095,6 +4104,7 @@ export interface components {
             previous_secret_valid_until?: string | null;
             tool_bundles: string[];
             agents: string[];
+            user_token_audiences: string[];
             /** @description The full key. It cannot be shown again. */
             secret: string;
         };
@@ -9644,6 +9654,14 @@ export interface components {
              *     A workspace's bundles can grant only the servers it is let into here.
              */
             workspaces?: string[] | null;
+            /**
+             * @description Whether the gateway tells the server whom a call is made for, when the caller's
+             *     application sent that person's token with it (`x-gw-user-token`): in a signed statement,
+             *     `x-gw-user-statement`, which names the person by their id at pacod-id. Off: the server
+             *     learns nothing of people.
+             * @default false
+             */
+            identify_users: boolean;
             /** @default active */
             status: components["schemas"]["Status"];
         };
@@ -9735,6 +9753,14 @@ export interface components {
              *     A workspace's bundles can grant only the servers it is let into here.
              */
             workspaces?: string[] | null;
+            /**
+             * @description Whether the gateway tells the server whom a call is made for, when the caller's
+             *     application sent that person's token with it (`x-gw-user-token`): in a signed statement,
+             *     `x-gw-user-statement`, which names the person by their id at pacod-id. Off: the server
+             *     learns nothing of people.
+             * @default false
+             */
+            identify_users: boolean;
             /** @default active */
             status: components["schemas"]["Status"];
         };

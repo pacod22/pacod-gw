@@ -148,6 +148,7 @@ pub fn caller_for(
             status: KeyStatus::Active,
             tool_bundles: Vec::new(),
             agents: Vec::new(),
+            user_token_audiences: Vec::new(),
         },
         valid_until: None,
         class_limits: Vec::new(),
