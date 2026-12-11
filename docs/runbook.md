@@ -3839,3 +3839,62 @@ rewritten; an event larger than `max_bytes` ends the stream with an error. Every
 a record of a tool call (protocol `a2a`, the method as operation), a stream when it ends, and a
 message counts towards limits of tool calls (`filter.tools`: `a2a:<name>`).
 
+### 21.5 Whom a call is made for
+
+A tool server is called with the organisation's credential, whoever the caller is, and cannot
+tell people apart. One that keeps things for people (their own notes, say) can be told (catalogue
+MCP-06), when the application in front of the gateway signs its people in with the same pacod-id:
+
+| | |
+|---|---|
+| The application | sends the person's access token with a tool call, in `x-gw-user-token`, beside its own key. On `/mcp` and `/mcp/{bundle}`. |
+| Its key | must be allowed to: `user_token_audiences` (Workspace → API keys) names the audiences of the tokens it may send, at most four, for example `pacod-api` for pacod-ap. Empty by default: a call that carries a token is refused. |
+| The gateway | checks the token: pacod-id's signature, issuer, audience and time; that it is a person's, not a machine's; that its session has not ended; that the account is not disabled. The record of the tool call names the person (`user_id`). |
+| The tool server | is told who it is where its setting `identify_users` is on (Organisation → Tool servers; off by default), in `x-gw-user-statement`. |
+
+The person's token stays at the gateway. A call without a token is made as ever, for nobody; a
+call with one that does not hold is refused, also for a tool server that would not be told:
+
+| Status | `error.type` | |
+|---|---|---|
+| `403` | `not_allowed` | The key may not send one. |
+| `401` | `user_token_expired` | The application gets a new token and calls again. |
+| `401` | `user_token_invalid` | Forged, for another audience, a machine's, of a session that has ended, or of a disabled account. The log says which (`a user token was refused`). |
+| `503` | `identity_unavailable` | pacod-id does not answer, or the copy of what has ended is older than `PGW_ID_MAX_STALENESS`. |
+| `501` | `not_available` | The gateway runs without pacod-id (`PGW_AUTH=local`, the minimal gateway), or this instance has no `PGW_ID_CLIENT_SECRET`. |
+
+An allowed key is trusted with people's names: whoever holds it and a person's live token acts
+for that person at these tool servers. Allow it to applications, never to a person's own key.
+
+**The statement** is a JWT, signed with Ed25519 (`alg: EdDSA`, `typ: pacod-gw-user+jwt`), sent
+with `tools/call` alone, in both revisions, never with a probe, a handshake or a list:
+
+| Claim | |
+|---|---|
+| `iss` | `pacod-gw` |
+| `aud` | The tool server's `url`, as it is set. |
+| `sub` | The person's id at pacod-id (`usr_…`). Neither a name nor an address is sent. |
+| `iat`, `exp` | It is good for 60 seconds. |
+| `jti` | Its own id. |
+| `ath` | The SHA-256 hash, in base64url without padding, of the credential the call carries, without the prefix (as in RFC 9449). |
+| `organisation`, `workspace`, `agent` | The ids of the caller's organisation and workspace here, and the name of the registered agent, if any. |
+
+A tool server takes a statement for what it says only when all of it holds: the signature, by a
+key of `GET /.well-known/jwks.json` on the data plane with the `kid` of its header; `typ`, `iss`
+and the time; `aud`, its own address; and `ath`, the hash of the credential of this very request,
+so that a statement made for another organisation's calls is worth nothing beside its own
+credential. It refuses a call whose statement does not hold, and takes one without for a call
+for nobody.
+
+A statement belongs to one call, and a tool server must keep it so. The gateway holds one session
+per server, credential and workspace for servers of the 2025-11-25 revision, which the calls of
+everyone in the workspace share: a server that remembers a person by the session mixes people up.
+One that cannot do otherwise is set to `session: per_call`.
+
+The signing key comes from `PGW_KEK`, so there is no further secret; after a rotation the key set
+holds the keys of the old key-encryption keys as long as they are configured.
+
+With `--role gateway` an instance needs `PGW_ID_CLIENT_SECRET` and a way to pacod-id's internal
+listener (`PGW_ID_INTERNAL_URL`) to take tokens. The layouts with several gateways
+(`docker-compose.scale.yml`, Helm) give their gateways neither: there, a call that carries a token
+answers `501`.

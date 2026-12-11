@@ -648,7 +648,8 @@ describe('readForm', () => {
 			max_concurrency: null,
 			expires_at: '2027-01-31T08:30:00Z',
 			tool_bundles: [],
-			agents: []
+			agents: [],
+			user_token_audiences: []
 		});
 
 		// An unchecked box is not part of a submitted form: it means false.

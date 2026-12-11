@@ -1,4 +1,4 @@
-//! Whom a call is made for (catalogue MCP-06; runbook section 21.8).
+//! Whom a call is made for (catalogue MCP-06; runbook section 21.5).
 //!
 //! A tool server is called with the organisation's credential and cannot tell the people behind
 //! the calls apart. Where it must, an application that signs people in with pacod-id sends the

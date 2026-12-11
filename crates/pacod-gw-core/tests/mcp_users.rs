@@ -1,4 +1,4 @@
-//! Whom a tool call is made for (runbook section 21.8): an application sends the token of the
+//! Whom a tool call is made for (runbook section 21.5): an application sends the token of the
 //! person it acts for, and a tool server that is told gets a statement of the gateway's.
 
 mod common;

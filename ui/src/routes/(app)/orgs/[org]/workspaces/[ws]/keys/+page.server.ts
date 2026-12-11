@@ -50,6 +50,9 @@ const keys = resource({
 			agents: {
 				help: 'The registered agents this key speaks for. One: all its calls are that agent’s. Several: each call names one in x-gw-agent-id.',
 				options: agents
+			},
+			user_token_audiences: {
+				help: 'For an application that signs people in with pacod-id and says in x-gw-user-token whom a tool call is made for: the audiences of the tokens it may send, such as pacod-api. Empty: none.'
 			}
 		};
 	},
