@@ -173,7 +173,7 @@ async fn discovery_takes_over_what_each_provider_reports() {
         .await
         .id;
     let result = run_discovery(&gw).await;
-    assert_eq!(result["anthropic"]["new"], 3, "{result}");
+    assert_eq!(result["anthropic"]["new"], 4, "{result}");
 
     // Anthropic's capability tree: the thinking it takes picks the preset.
     let p = proposal(&gw, &anthropic, "claude-haiku-4-5").await;
@@ -182,6 +182,11 @@ async fn discovery_takes_over_what_each_provider_reports() {
         (Some("anthropic-budget"), Some("budget"))
     );
     assert_eq!(p["details"]["structured_output"], true);
+    let p = proposal(&gw, &anthropic, "claude-haiku-5-5").await;
+    assert_eq!(
+        (p["suggested_preset"].as_str(), p["details"]["reasoning"].as_str()),
+        (Some("anthropic-adaptive"), Some("adaptive"))
+    );
     let p = proposal(&gw, &anthropic, "claude-opus-5-5").await;
     assert_eq!(p["suggested_preset"], "anthropic-adaptive");
     let m = accept(&gw, &p).await;
