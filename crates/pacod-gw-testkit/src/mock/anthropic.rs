@@ -342,6 +342,7 @@ pub(crate) fn models() -> Reply {
         "data": [
             model("claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000, true),
             model("claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000, true),
+            model("claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000, true),
             model("claude-haiku-4-5", "Claude Haiku 4.5", 200_000, 64_000, false),
         ],
         "has_more": false,
