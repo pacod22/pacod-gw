@@ -28,6 +28,7 @@ const SECRET_HEADERS: &[&str] = &[
     "proxy-authorization",
     "x-api-key",
     "x-goog-api-key",
+    "api-key",
     "cookie",
     "set-cookie",
     "x-gw-broker-ticket",
@@ -230,7 +231,7 @@ fn headers_of(headers: &HeaderMap, key_id: Option<&str>) -> Vec<(String, String)
             let v = if SECRET_HEADERS.contains(&n) {
                 match key_id {
                     // The gateway key is replaced by its id.
-                    Some(id) if matches!(n, "authorization" | "x-api-key" | "x-goog-api-key") => {
+                    Some(id) if matches!(n, "authorization" | "x-api-key" | "x-goog-api-key" | "api-key") => {
                         format!("[gateway key {id}]")
                     }
                     _ => "[removed]".to_owned(),

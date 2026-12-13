@@ -67,7 +67,8 @@ impl FailureLimiter {
 }
 
 /// Finds the gateway key in a request. It is accepted as a Bearer token and in the headers
-/// provider SDKs use, so that an SDK works with only its base URL and key changed.
+/// provider SDKs use, so that an SDK works with only its base URL and key changed: `x-api-key`
+/// (Anthropic's), `x-goog-api-key` (Google's) and `api-key` (Azure OpenAI's, in proxy mode).
 pub fn presented_key(headers: &HeaderMap) -> Option<&str> {
     let bearer = headers
         .get(AUTHORIZATION)
@@ -75,7 +76,11 @@ pub fn presented_key(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
         .map(str::trim);
     let from = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::trim);
-    bearer.or_else(|| from("x-api-key")).or_else(|| from("x-goog-api-key")).filter(|k| !k.is_empty())
+    bearer
+        .or_else(|| from("x-api-key"))
+        .or_else(|| from("x-goog-api-key"))
+        .or_else(|| from("api-key"))
+        .filter(|k| !k.is_empty())
 }
 
 /// Gemini's SDKs and REST examples can put the key in the query (`?key=`). A gateway key found
@@ -269,6 +274,7 @@ mod tests {
         assert_eq!(presented_key(&headers(&[("authorization", "Bearer pgw_a_b")])), Some("pgw_a_b"));
         assert_eq!(presented_key(&headers(&[("x-api-key", "pgw_a_b")])), Some("pgw_a_b"));
         assert_eq!(presented_key(&headers(&[("x-goog-api-key", "pgw_a_b")])), Some("pgw_a_b"));
+        assert_eq!(presented_key(&headers(&[("api-key", "pgw_a_b")])), Some("pgw_a_b"));
         assert_eq!(presented_key(&headers(&[("authorization", "Basic abc")])), None);
         assert_eq!(presented_key(&headers(&[("x-api-key", "")])), None);
         assert_eq!(presented_key(&headers(&[])), None);

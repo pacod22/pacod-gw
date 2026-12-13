@@ -40,8 +40,8 @@ pub use pricejob::{
 };
 pub use provider::{
     AuthScheme, Credential, CredentialScope, CredentialState, EchoReasoning, ErrorRules, Family, ManagedApi, Platform,
-    Provider, ProviderPreset, Quirks, ReasoningParam, RerankApi, StoredSecret, VertexSite, preset_for_base_url,
-    provider_presets,
+    Provider, ProviderPreset, Quirks, ReasoningParam, RerankApi, StoredSecret, VertexSite, azure_base_url_problem,
+    is_azure_openai_host, is_azure_openai_url, placeholder_in, preset_for_base_url, provider_presets,
 };
 pub use rateclass::RateClass;
 pub use repo::{

@@ -78,9 +78,13 @@ async fn ask_providers(st: &AdminState, result: &mut serde_json::Map<String, Val
     let started = st.store.discovery_clock().await?;
     let snap = st.config.snapshot();
     let mut failed = 0;
-    // Vertex AI's list is not read yet (see `discover`); its providers are left out of runs.
-    let mut providers: Vec<_> =
-        snap.providers.values().filter(|p| p.doc.status == Status::Active && p.vertex.is_none()).collect();
+    // Vertex AI's list is not read yet, and Azure OpenAI's names no deployments (see
+    // `discover`); their providers are left out of runs.
+    let mut providers: Vec<_> = snap
+        .providers
+        .values()
+        .filter(|p| p.doc.status == Status::Active && p.vertex.is_none() && !p.doc.is_azure())
+        .collect();
     providers.sort_by(|a, b| a.doc.name.cmp(&b.doc.name));
     for provider in providers {
         let found = match discover(st, &snap, provider).await {

@@ -103,6 +103,36 @@ fn model_from_path(path: &str) -> Option<String> {
     (!model.is_empty()).then(|| model.to_owned())
 }
 
+/// Azure OpenAI's dated API names the deployment in the path, `/openai/deployments/{d}/…`, and
+/// serves that deployment whatever the body's `model` says: the path's deployment is the model
+/// the call is checked against, wherever the proxy base puts the segment. The provider is
+/// called at `{origin}{path}`, which URL parsing normalises, so a path it would change (dot
+/// segments, backslashes, encoded dots) could name another deployment once sent: such a path
+/// is refused.
+fn azure_deployment(path: &str) -> Result<Option<&str>, &'static str> {
+    let parsed = url::Url::parse(&format!("https://resource.invalid{path}")).map_err(|_| "the path is not valid")?;
+    if parsed.path() != path || path.contains('%') || path.contains("//") {
+        return Err("the path may not hold encoded characters, empty segments or dot segments");
+    }
+    let mut segments = path.split('/');
+    if !segments.any(|s| s == "deployments") {
+        return Ok(None);
+    }
+    match segments.next() {
+        // The list of deployments (an older API's).
+        None => Ok(None),
+        Some("") => Err("the path names no deployment"),
+        Some(deployment) => Ok(Some(deployment)),
+    }
+}
+
+/// `path` with its deployment, the first after a `deployments` segment, replaced.
+fn with_deployment(path: &str, deployment: &str, upstream_id: &str) -> String {
+    let start = path.find("/deployments/").map_or(0, |i| i + "/deployments/".len());
+    let end = start + deployment.len();
+    format!("{}{upstream_id}{}", &path[..start], &path[end..])
+}
+
 /// A provider's model list, or one entry of it: it names no model the gateway could check and
 /// reaches nothing that belongs to a workspace.
 fn is_model_list(method: &Method, path: &str) -> bool {
@@ -233,6 +263,7 @@ fn template(
 ) -> Result<Applied, GwError> {
     let upstream_id = target.model.doc.upstream_id.as_str();
     let in_path = model_from_path(path);
+    let deployment = if provider.doc.is_azure() { azure_deployment(path).ok().flatten() } else { None };
     // Gemini's two spellings of `generationConfig` become one, so that the template governs it.
     let one_spelling = match (dialect, body) {
         (Some(Dialect::Gemini), Some((b, top))) => shape::gemini_one_spelling(b, top)
@@ -255,7 +286,7 @@ fn template(
 
     if tpl.spec.proxy == ProxyBehaviour::Check {
         // Nothing is written: the request must already be what the template describes.
-        let named = inspected.model.as_deref().or(in_path.as_deref());
+        let named = deployment.or(inspected.model.as_deref()).or(in_path.as_deref());
         if named != Some(upstream_id) {
             return Err(GwError::template_violation(format!(
                 "the template \"@{}\" requires the model \"{upstream_id}\"",
@@ -267,7 +298,11 @@ fn template(
         return Ok(out);
     }
 
-    if let Some(m) = &in_path
+    if let Some(d) = deployment
+        && d != upstream_id
+    {
+        out.path = Some(with_deployment(path, d, upstream_id));
+    } else if let Some(m) = &in_path
         && m != upstream_id
     {
         out.path = Some(path.replacen(&format!("/models/{m}"), &format!("/models/{upstream_id}"), 1));
@@ -277,7 +312,7 @@ fn template(
     let decisions = merge(&cx, &sent.params)?;
     let mut patch = Patch::new();
     // The model goes where this API names it: in the body, unless the path carries it.
-    if top.get("model").is_some() || (in_path.is_none() && dialect.is_some()) {
+    if top.get("model").is_some() || (in_path.is_none() && deployment.is_none() && dialect.is_some()) {
         patch.set("model", &json!(upstream_id));
     }
     let mut notes = shape::Notes::default();
@@ -365,6 +400,11 @@ async fn relay(
         }
         None => {}
     }
+    let deployment = match provider.doc.is_azure() {
+        true => azure_deployment(path)
+            .map_err(|why| GwError::not_allowed(format!("{why}: the path {path} is not relayed to Azure OpenAI")))?,
+        false => None,
+    };
     if provider.doc.family == Family::Anthropic {
         common::check_anthropic_betas(&headers, snap)?;
     }
@@ -453,7 +493,8 @@ async fn relay(
             tools::check(bytes, top, allowed)?;
         }
     }
-    let named_model = inspected.model.clone().or_else(|| model_from_path(path));
+    let named_model =
+        deployment.map(str::to_owned).or_else(|| inspected.model.clone()).or_else(|| model_from_path(path));
     rec.event.model_requested = named_model.clone().unwrap_or_default();
     rec.event.stream = inspected.stream || path.contains(":streamGenerateContent");
 
@@ -807,6 +848,32 @@ mod tests {
         assert_eq!(model_from_path("/v1beta/models/@planner:generateContent").as_deref(), Some("@planner"));
         assert_eq!(model_from_path("/v1/chat/completions"), None);
         assert_eq!(model_from_path("/v1beta/models/"), None);
+    }
+
+    #[test]
+    fn azures_dated_paths_name_their_deployment_plainly() {
+        assert_eq!(azure_deployment("/openai/deployments/gpt-5.6-luna/chat/completions"), Ok(Some("gpt-5.6-luna")));
+        assert_eq!(azure_deployment("/openai/v1/chat/completions"), Ok(None));
+        assert_eq!(azure_deployment("/openai/v1/models"), Ok(None));
+        assert_eq!(azure_deployment("/openai/deployments"), Ok(None));
+        assert_eq!(azure_deployment("/deployments/sol/embeddings"), Ok(Some("sol")), "below another proxy base");
+        assert_eq!(
+            with_deployment("/openai/deployments/luna/chat/completions", "luna", "gpt-5.6-sol"),
+            "/openai/deployments/gpt-5.6-sol/chat/completions"
+        );
+        for path in [
+            "/openai/deployments/luna/../sol/chat/completions",
+            "/openai/deployments/luna/%2e%2e/sol/chat/completions",
+            "/openai/deployments/luna/.%2e/sol/chat/completions",
+            "/openai/deployments/luna\\..\\sol/chat/completions",
+            "/openai/deployments/luna/./chat/completions",
+            "/openai/deployments//chat/completions",
+            "/openai/deployments/lun%61/chat/completions",
+            "/openai/deployments/luna/.\t./sol/chat/completions",
+            "/openai/deployments/",
+        ] {
+            assert!(azure_deployment(path).is_err(), "{path}");
+        }
     }
 
     #[test]

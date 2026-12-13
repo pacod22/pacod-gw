@@ -12,7 +12,7 @@ use pacod_gw_core::model::settings::GLOBAL_SETTINGS_ID;
 use pacod_gw_core::model::{
     ApiKey, AuditAttachments, AuditGuarantee, Credential, CredentialScope, CredentialState, Doc, GlobalSettings, Model,
     OrgGrant, Organisation, PluginBinding, PluginInstall, Price, Provider, RateClass, RoutingScheme, Template,
-    UsagePolicy, Workspace, WorkspaceIntentCatalogue, WorkspacePluginBinding,
+    UsagePolicy, Workspace, WorkspaceIntentCatalogue, WorkspacePluginBinding, preset_for_base_url,
 };
 use pacod_gw_core::store::Row;
 use pacod_gw_plugin_intent::settings::EngineChoice;
@@ -97,10 +97,11 @@ pub fn rows(cfg: &Config, kek: &Kek, pepper: &Pepper) -> anyhow::Result<Vec<Row>
         obj.insert("default_timeout_seconds".into(), json!(p.timeout_seconds));
         // What a preset says its provider serves beyond chat holds for the provider's own
         // address only: the preset `openai` pointed at another OpenAI-compatible server (vLLM,
-        // a proxy) serves chat completions, not necessarily the Responses API.
-        if p.base_url.trim_end_matches('/') != p.preset.base_url.trim_end_matches('/')
-            && let Some(quirks) = obj.get_mut("quirks").and_then(|q| q.as_object_mut())
-        {
+        // a proxy) serves chat completions, not necessarily the Responses API. An address of
+        // the preset's own service is the provider's own, as each Azure OpenAI resource's is.
+        let own_address = p.base_url.trim_end_matches('/') == p.preset.base_url.trim_end_matches('/')
+            || preset_for_base_url(&p.base_url).is_some_and(|found| found.name == p.preset.name);
+        if !own_address && let Some(quirks) = obj.get_mut("quirks").and_then(|q| q.as_object_mut()) {
             quirks.insert("responses_api".into(), json!(false));
             quirks.insert("openai_objects".into(), json!(false));
         }
@@ -413,6 +414,16 @@ mod tests {
         let (elsewhere, _) =
             holder(&[example(), vec![("PGW_PROVIDER_OPENAI_BASE_URL", "http://vllm:8000/v1")]].concat());
         assert!(!elsewhere.snapshot().provider_by_name("openai").unwrap().doc.quirks.responses_api);
+        // Each Azure OpenAI resource has an address of its own, and every one of them is Azure's.
+        let azure = [
+            ("PGW_PROVIDER_AZURE_BASE_URL", "https://acme.openai.azure.com/openai/v1"),
+            ("PGW_PROVIDER_AZURE_KEY", "azure-key"),
+        ];
+        let (with_azure, _) = holder(&[example(), azure.to_vec()].concat());
+        let az = with_azure.snapshot().provider_by_name("azure").unwrap().clone();
+        assert!(az.doc.quirks.responses_api);
+        assert_eq!(az.doc.auth, Some(pacod_gw_core::model::AuthScheme::ApiKey));
+        assert_eq!(az.credential(WS_ID, ORG_ID).unwrap().0.value.as_str(), "azure-key");
 
         // The pool: its own scheme, all four models tried, weights and order kept.
         let fast = &ws.templates["fast"];

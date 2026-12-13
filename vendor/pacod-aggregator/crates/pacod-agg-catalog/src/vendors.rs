@@ -22,6 +22,7 @@ pub const VENDORS: &[VendorInfo] = &[
     v("anthropic", "Anthropic", "USD"),
     v("google", "Google (Gemini API)", "USD"),
     v("google-vertex", "Google (Vertex AI)", "USD"),
+    v("azure", "Microsoft (Azure OpenAI)", "USD"),
     v("zai", "Z.ai (GLM)", "USD"),
     v("zhipu", "Zhipu AI (bigmodel.cn)", "CNY"),
     v("deepseek", "DeepSeek", "USD"),
@@ -60,14 +61,17 @@ pub fn openrouter_vendor(author: &str) -> String {
 }
 
 /// The vendor of a LiteLLM entry, from its `litellm_provider`, for the vendors' own APIs only.
-/// Resellers and clouds (`azure`, `bedrock`, `openrouter`, `together_ai`, …) answer `None`: their
-/// prices are theirs, not the vendor's.
+/// Resellers and clouds (`bedrock`, `openrouter`, `together_ai`, …) answer `None`: their prices
+/// are theirs, not the vendor's. The two clouds the gateway has presets for are vendors of their
+/// own, with their own prices: Vertex AI and Azure OpenAI. Azure's other models (`azure_ai`, other
+/// vendors' models on Foundry) stay out.
 pub fn litellm_vendor(provider: &str) -> Option<&'static str> {
     Some(match provider {
         "openai" | "text-completion-openai" => "openai",
         "anthropic" => "anthropic",
         "gemini" => "google",
         p if p == "vertex_ai" || p.starts_with("vertex_ai-") => "google-vertex",
+        "azure" | "azure_text" => "azure",
         "zai" => "zai",
         "deepseek" => "deepseek",
         "xai" => "xai",
@@ -96,7 +100,8 @@ mod tests {
         assert_eq!(openrouter_vendor("nousresearch"), "nousresearch");
         assert_eq!(litellm_vendor("gemini"), Some("google"));
         assert_eq!(litellm_vendor("vertex_ai-language-models"), Some("google-vertex"));
-        assert_eq!(litellm_vendor("azure"), None);
+        assert_eq!(litellm_vendor("azure"), Some("azure"));
+        assert_eq!(litellm_vendor("azure_ai"), None);
         assert_eq!(litellm_vendor("bedrock_converse"), None);
         assert!(info("moonshot-cn").is_some_and(|v| v.currency == "CNY"));
     }

@@ -77,6 +77,8 @@ pub enum AuthScheme {
     XApiKey,
     /// `x-goog-api-key: <key>`
     XGoogApiKey,
+    /// `api-key: <key>` (Azure OpenAI).
+    ApiKey,
     /// A Google service account's JSON key, from which the gateway mints an access token and
     /// sends `Authorization: Bearer <token>` (Vertex AI). Gemini family only.
     GoogleServiceAccount,
@@ -107,6 +109,55 @@ pub struct VertexSite {
     pub version: String,
     /// `(project, location)`; `None` in express mode.
     pub project: Option<(String, String)>,
+}
+
+/// The host suffixes of Azure OpenAI's resources: `<resource>.openai.azure.com`, and the
+/// `services.ai.azure.com` and `cognitiveservices.azure.com` hosts of AI Foundry and AI Services
+/// resources, which serve the same API under `/openai/v1`.
+pub const AZURE_OPENAI_HOST_SUFFIXES: &[&str] =
+    &[".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com"];
+
+/// Whether `host` is an Azure OpenAI resource's (one of [`AZURE_OPENAI_HOST_SUFFIXES`] with a
+/// resource name in front).
+pub fn is_azure_openai_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    AZURE_OPENAI_HOST_SUFFIXES.iter().any(|s| host.strip_suffix(s).is_some_and(|name| !name.is_empty()))
+}
+
+/// Whether `url` is at an Azure OpenAI resource.
+pub fn is_azure_openai_url(url: &str) -> bool {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(is_azure_openai_host)).unwrap_or(false)
+}
+
+/// What is wrong with an Azure OpenAI resource's base URL, with the address it should be.
+/// Managed mode speaks Azure's v1 API below `/openai/v1`, which takes no `api-version` and names
+/// the deployment as the model. `None` for any other URL, and for the resource's other paths
+/// (AI Foundry's `/models`, reached through proxy mode).
+pub fn azure_base_url_problem(base_url: &str) -> Option<String> {
+    let url = url::Url::parse(base_url).ok()?;
+    if !url.host_str().is_some_and(is_azure_openai_host) {
+        return None;
+    }
+    let path = url.path().trim_end_matches('/');
+    let why = if url.query().is_some() || url.fragment().is_some() {
+        "Azure's v1 API takes no api-version or other query"
+    } else if path == "/openai/deployments" || path.starts_with("/openai/deployments/") {
+        "managed mode names the deployment as the model, so the address stops before /deployments"
+    } else if path.is_empty() {
+        "Azure OpenAI's API is below /openai/v1"
+    } else {
+        return None;
+    };
+    Some(format!("{why}; use {}/openai/v1", url.origin().ascii_serialization()))
+}
+
+/// The placeholders preset base URLs carry for what only the installation knows.
+pub const PRESET_PLACEHOLDERS: &[&str] = &["YOUR-RESOURCE", "YOUR-PROJECT"];
+
+/// The placeholder a base URL still holds, if any (any case: a host is read in lower case).
+pub fn placeholder_in(base_url: &str) -> Option<&'static str> {
+    let upper = base_url.to_ascii_uppercase();
+    PRESET_PLACEHOLDERS.iter().copied().find(|p| upper.contains(p))
 }
 
 /// The model methods proxy mode relays to Vertex AI.
@@ -481,6 +532,21 @@ pub fn provider_presets() -> Vec<ProviderPreset> {
             catalog_vendor: Some("openai"),
         },
         ProviderPreset {
+            name: "azure",
+            display_name: "Azure OpenAI",
+            family: Family::Openai,
+            base_url: "https://YOUR-RESOURCE.openai.azure.com/openai/v1",
+            auth: Some(AuthScheme::ApiKey),
+            managed_api: ManagedApi::OpenaiCompatible,
+            // Azure's v1 API serves the Responses API. Its files and batches are left to proxy
+            // mode: a batch needs a deployment of the type Global Batch.
+            quirks: Quirks { responses_api: true, ..q() },
+            holidays: None,
+            platform: Platform::Direct,
+            notes: "Replace YOUR-RESOURCE with the resource's name (an AI Foundry resource's https://<name>.services.ai.azure.com/openai/v1 works too). Azure's v1 API: no api-version. The key is one of the resource's two keys, sent as api-key. Add models by their deployment name: discovery cannot list deployments. Name each deployment after its model, as the Azure portal does, so that the model's price and capability preset are found. The prices are those of Global Standard deployments; a Data Zone or Regional deployment costs more and is priced by hand. Proxy mode also relays the dated /openai/deployments/... paths. Checked against Azure's documentation and the mock only.",
+            catalog_vendor: Some("azure"),
+        },
+        ProviderPreset {
             name: "anthropic",
             display_name: "Anthropic",
             family: Family::Anthropic,
@@ -739,12 +805,16 @@ pub fn provider_presets() -> Vec<ProviderPreset> {
 
 /// The preset a provider at `base_url` was made from, told by the address's host: names are
 /// free, and several presets share a family. Vertex AI's hosts carry the location in front, so
-/// any of them is the preset `vertex`. Presets on one host (Gemini's two APIs) share their pages.
+/// any of them is the preset `vertex`; Azure OpenAI's carry the resource's name, so any of them
+/// is the preset `azure`. Presets on one host (Gemini's two APIs) share their pages.
 pub fn preset_for_base_url(base_url: &str) -> Option<ProviderPreset> {
     let host = |u: &str| url::Url::parse(u).ok()?.host_str().map(str::to_ascii_lowercase);
     let at = host(base_url)?;
     if at == "aiplatform.googleapis.com" || at.ends_with("-aiplatform.googleapis.com") {
         return provider_presets().into_iter().find(|p| p.name == "vertex");
+    }
+    if is_azure_openai_host(&at) {
+        return provider_presets().into_iter().find(|p| p.name == "azure");
     }
     provider_presets().into_iter().find(|p| host(p.base_url).as_deref() == Some(at.as_str()))
 }
@@ -756,13 +826,26 @@ impl Doc for Provider {
 
 impl Provider {
     pub fn auth_scheme(&self) -> AuthScheme {
-        self.auth.unwrap_or(self.family.default_auth())
+        self.set_auth().unwrap_or(self.family.default_auth())
+    }
+
+    /// The scheme the provider names, or Azure's `api-key` at an Azure OpenAI resource's
+    /// address, where Azure documents its keys.
+    fn set_auth(&self) -> Option<AuthScheme> {
+        self.auth.or_else(|| is_azure_openai_url(&self.base_url).then_some(AuthScheme::ApiKey))
+    }
+
+    /// Whether the provider is an Azure OpenAI resource: at one's address, or reached with
+    /// Azure's `api-key` scheme (a resource behind a domain of its own or a private endpoint,
+    /// and the mock's emulation).
+    pub fn is_azure(&self) -> bool {
+        self.auth == Some(AuthScheme::ApiKey) || is_azure_openai_url(&self.base_url)
     }
 
     /// How proxy mode sends the credential on `path`: Gemini's OpenAI-compatible endpoint
     /// (`/v1beta/openai/…`) takes a Bearer token, its native API `x-goog-api-key`.
     pub fn proxy_auth_scheme(&self, path: &str) -> AuthScheme {
-        self.auth.unwrap_or(match self.family {
+        self.set_auth().unwrap_or(match self.family {
             Family::Gemini if path.starts_with("/v1beta/openai/") => AuthScheme::Bearer,
             f => f.default_auth(),
         })
@@ -771,7 +854,7 @@ impl Provider {
     /// How managed mode sends the credential. Gemini's OpenAI-compatible endpoint takes a
     /// Bearer token, its native API `x-goog-api-key`.
     pub fn managed_auth_scheme(&self) -> AuthScheme {
-        self.auth.unwrap_or(match (self.family, self.managed_api) {
+        self.set_auth().unwrap_or(match (self.family, self.managed_api) {
             (Family::Gemini, ManagedApi::Native) => AuthScheme::XGoogApiKey,
             (Family::Gemini, ManagedApi::OpenaiCompatible) => AuthScheme::Bearer,
             (f, _) => f.default_auth(),
@@ -942,7 +1025,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), presets.len());
-        assert_eq!(presets.len(), 19);
+        assert_eq!(presets.len(), 20);
         assert!(presets.iter().all(|p| url::Url::parse(p.base_url).is_ok()));
     }
 
@@ -1000,7 +1083,59 @@ mod tests {
             Some("vertex")
         );
         assert_eq!(of("http://gw-mock:9000/v1"), None);
+        // Azure OpenAI's hosts carry the resource's name.
+        assert_eq!(of("https://acme.openai.azure.com/openai/v1"), Some("azure"));
+        assert_eq!(of("https://Acme-EU.services.ai.azure.com/openai/v1"), Some("azure"));
+        assert_eq!(of("https://acme.cognitiveservices.azure.com/openai/v1"), Some("azure"));
+        assert_eq!(of("https://openai.azure.com/openai/v1"), None, "no resource name");
+        assert_eq!(of("https://acme.openai.azure.com.example.org/openai/v1"), None);
+        assert_eq!(of("https://evilopenai.azure.com/openai/v1"), None);
         // Seeds are public pages, and the providers billed in another currency have none.
+    }
+
+    #[test]
+    fn azure_providers_are_told_by_their_host_and_send_api_key() {
+        let p = Provider {
+            auth: Some(AuthScheme::ApiKey),
+            ..provider("https://acme.openai.azure.com/openai/v1", Family::Openai)
+        };
+        assert!(p.is_azure());
+        assert_eq!(p.managed_auth_scheme(), AuthScheme::ApiKey);
+        assert_eq!(p.proxy_auth_scheme("/openai/deployments/d/chat/completions"), AuthScheme::ApiKey);
+        assert_eq!(p.managed_url("chat/completions"), "https://acme.openai.azure.com/openai/v1/chat/completions");
+        assert_eq!(p.proxy_origin().unwrap(), "https://acme.openai.azure.com");
+        assert!(!provider("https://api.openai.com/v1", Family::Openai).is_azure());
+        // Without a scheme set, a resource's address still sends `api-key`.
+        let bare = provider("https://acme.openai.azure.com/openai/v1", Family::Openai);
+        assert_eq!((bare.managed_auth_scheme(), bare.auth_scheme()), (AuthScheme::ApiKey, AuthScheme::ApiKey));
+        // A resource behind a domain of its own is told by Azure's scheme.
+        let own =
+            Provider { auth: Some(AuthScheme::ApiKey), ..provider("https://ai.example.org/openai/v1", Family::Openai) };
+        assert!(own.is_azure());
+        let vendor = |p: &Provider| crate::mgmt::catalog::vendor_of(p);
+        assert_eq!(vendor(&p).as_deref(), Some("azure"));
+        assert_eq!(vendor(&bare).as_deref(), Some("azure"));
+        assert_eq!(vendor(&own).as_deref(), Some("azure"));
+        assert_eq!(vendor(&provider("https://api.openai.com/v1", Family::Openai)).as_deref(), Some("openai"));
+        let preset = provider_presets().into_iter().find(|p| p.name == "azure").unwrap();
+        assert_eq!(placeholder_in(preset.base_url), Some("YOUR-RESOURCE"));
+        assert_eq!(placeholder_in("https://your-resource.openai.azure.com/openai/v1"), Some("YOUR-RESOURCE"));
+        assert_eq!(placeholder_in("https://acme.openai.azure.com/openai/v1"), None);
+
+        let problem = |u: &str| azure_base_url_problem(u);
+        assert_eq!(problem("https://acme.openai.azure.com/openai/v1"), None);
+        assert_eq!(problem("https://acme.openai.azure.com/openai/v1/"), None);
+        assert_eq!(problem("https://acme.services.ai.azure.com/models"), None, "Foundry's own API, for proxy mode");
+        assert_eq!(problem("https://api.openai.com/v1?x=1"), None, "not Azure's");
+        for wrong in [
+            "https://acme.openai.azure.com",
+            "https://acme.openai.azure.com/openai/v1?api-version=2024-10-21",
+            "https://acme.openai.azure.com/openai/deployments/gpt-5.6-luna",
+            "https://acme.openai.azure.com/openai/deployments",
+        ] {
+            let why = problem(wrong).unwrap_or_else(|| panic!("{wrong} passes"));
+            assert!(why.ends_with("use https://acme.openai.azure.com/openai/v1"), "{why}");
+        }
     }
 
     #[test]

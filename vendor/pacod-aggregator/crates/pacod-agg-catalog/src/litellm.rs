@@ -1,8 +1,15 @@
 //! LiteLLM's list of models (`model_prices_and_context_window.json`): an object of entries by
-//! key, rates per token in US dollars under LiteLLM's names. Only the vendors' own APIs are
-//! read ([`crate::vendors::litellm_vendor`]); the many resellers and clouds the list also prices
-//! are left out, and an entry listed twice (`deepseek-chat`, `deepseek/deepseek-chat`) is read
-//! once.
+//! key, rates per token in US dollars under LiteLLM's names. Only the vendors' own APIs, and the
+//! clouds the gateway has presets for, are read ([`crate::vendors::litellm_vendor`]); the many
+//! resellers and other clouds the list also prices are left out, and an entry listed twice
+//! (`deepseek-chat`, `deepseek/deepseek-chat`) is read once.
+//!
+//! Azure OpenAI's entries are read from `azure/<model>` only: Global Standard deployments, the
+//! same rates as OpenAI's own list for its chat models (checked 2026-12). The keys of more
+//! segments are other deployment types (`azure/eu/…`, `azure/us/…`, `azure/us-gov/…`,
+//! `azure/apac/…`, `azure/global/…`, `azure/global-standard/…`) or an image model's quality and
+//! size (`azure/high/1024-x-1024/gpt-image-1`); their ids are no deployment's model, so they are
+//! left out. A Data Zone or Regional deployment costs more and is priced by hand.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -36,6 +43,10 @@ pub fn read(list: &Value) -> Result<Catalog, String> {
         let Some(vendor) = vendors::litellm_vendor(provider) else { continue };
         let Some(kind) = kind(v.get("mode").and_then(Value::as_str)) else { continue };
         let api_id = api_id(key, provider, vendor);
+        // Azure's deployment types and image variants (see the module comment).
+        if vendor == "azure" && api_id.contains('/') {
+            continue;
+        }
         if !seen.insert((vendor, normalise_model_id(api_id))) {
             continue;
         }

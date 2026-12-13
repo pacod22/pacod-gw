@@ -44,7 +44,7 @@ const HOP_BY_HOP: &[&str] = &[
 
 /// Request headers that carry the caller's credential or describe the hop to the gateway.
 const NOT_FORWARDED: &[&str] =
-    &["authorization", "x-api-key", "x-goog-api-key", "host", "content-length", "forwarded", "via"];
+    &["authorization", "x-api-key", "x-goog-api-key", "api-key", "host", "content-length", "forwarded", "via"];
 
 pub fn is_hop_by_hop(name: &str) -> bool {
     HOP_BY_HOP.contains(&name)
@@ -595,6 +595,7 @@ pub fn key_header(scheme: AuthScheme, secret: &str) -> Result<AuthHeader, String
         AuthScheme::Bearer => ("authorization", zeroize::Zeroizing::new(format!("Bearer {secret}"))),
         AuthScheme::XApiKey => ("x-api-key", zeroize::Zeroizing::new(secret.to_owned())),
         AuthScheme::XGoogApiKey => ("x-goog-api-key", zeroize::Zeroizing::new(secret.to_owned())),
+        AuthScheme::ApiKey => ("api-key", zeroize::Zeroizing::new(secret.to_owned())),
         AuthScheme::GoogleServiceAccount => {
             return Err("a service account's key is not sent as it is; its token is".into());
         }
@@ -711,8 +712,9 @@ pub fn client_headers(upstream: &HeaderMap, owner: CredentialOwner) -> HeaderMap
     out
 }
 
+/// The provider's id for the request. Azure OpenAI sends its own as `apim-request-id`.
 pub fn upstream_request_id(headers: &HeaderMap) -> Option<&str> {
-    ["request-id", "x-request-id"].iter().find_map(|n| headers.get(*n)).and_then(|v| v.to_str().ok())
+    ["request-id", "x-request-id", "apim-request-id"].iter().find_map(|n| headers.get(*n)).and_then(|v| v.to_str().ok())
 }
 
 /// The gateway's own response headers that are known when the response head is written.
@@ -1161,11 +1163,14 @@ mod tests {
     #[test]
     fn a_key_file_is_never_an_api_key() {
         let key = pacod_gw_testkit::google::TEST_SERVICE_ACCOUNT;
-        for scheme in [AuthScheme::Bearer, AuthScheme::XApiKey, AuthScheme::XGoogApiKey] {
+        for scheme in [AuthScheme::Bearer, AuthScheme::XApiKey, AuthScheme::XGoogApiKey, AuthScheme::ApiKey] {
             assert!(key_header(scheme, key).is_err());
             // Even on one line, where it would fit into a header.
             assert!(key_header(scheme, &key.replace('\n', "")).is_err());
         }
         assert!(key_header(AuthScheme::Bearer, "sk-real").unwrap().is_some());
+        let (name, value) = key_header(AuthScheme::ApiKey, "azure-key").unwrap().unwrap();
+        assert_eq!((name.as_str(), value.to_str().unwrap()), ("api-key", "azure-key"));
+        assert!(value.is_sensitive());
     }
 }

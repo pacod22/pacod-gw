@@ -11,6 +11,7 @@ pub const RESERVED_HEADERS: &[&str] = &[
     "authorization",
     "x-api-key",
     "x-goog-api-key",
+    "api-key",
     "proxy-authorization",
     "cookie",
     "host",

@@ -43,6 +43,14 @@ impl Resource for Provider {
         }
         input.base_url = input.base_url.trim().trim_end_matches('/').to_owned();
         ctx.st.egress.check_url(&input.base_url).map_err(|e| ApiError::invalid(format!("base_url: {e}")))?;
+        if let Some(placeholder) = crate::model::placeholder_in(&input.base_url) {
+            return Err(ApiError::invalid(format!(
+                "base_url: replace {placeholder} in the preset's address with the provider's own (the preset's notes say what goes there)"
+            )));
+        }
+        if let Some(why) = crate::model::azure_base_url_problem(&input.base_url) {
+            return Err(ApiError::invalid(format!("base_url: {why}")));
+        }
         if let Some(p) = &mut input.proxy_base_url {
             *p = p.trim().trim_end_matches('/').to_owned();
             ctx.st.egress.check_url(p).map_err(|e| ApiError::invalid(format!("proxy_base_url: {e}")))?;
@@ -88,6 +96,9 @@ impl Resource for Provider {
                     }));
                 }
             }
+        }
+        if input.auth == Some(crate::model::AuthScheme::ApiKey) && input.family != crate::model::Family::Openai {
+            return Err(ApiError::invalid("auth api_key is Azure OpenAI's scheme, for the openai family"));
         }
         if input.managed_api == crate::model::ManagedApi::Native && input.family != crate::model::Family::Gemini {
             return Err(ApiError::invalid("managed_api native exists for the Gemini family only"));
@@ -901,6 +912,13 @@ pub async fn discover(
             "discovery does not read Vertex AI's model list yet; add its models by their id, for example gemini-3.8-flash",
         ));
     }
+    if provider.doc.is_azure() {
+        // Azure's list names the models the resource could deploy, not its deployments, and a
+        // call names a deployment.
+        return Err(ApiError::conflict(
+            "Azure OpenAI's model list names the models the resource could deploy, not its deployments; add each model by its deployment name",
+        ));
+    }
     match provider.doc.family {
         Family::Anthropic => {
             // Anthropic pages its list and tells limits and names with each model.
@@ -1103,6 +1121,22 @@ async fn probe(State(st): State<AdminState>, p: Principal, Params(params): Param
     let id = params.get("id").ok_or_else(|| ApiError::not_found("provider"))?;
     let provider = snap.providers.get(id).ok_or_else(|| ApiError::not_found("provider"))?;
     let started = std::time::Instant::now();
+    if provider.doc.is_azure() {
+        // Discovery cannot list deployments (see `discover`), but the resource's model list tests
+        // the address, the network path and the key all the same.
+        let base = provider.doc.base_url.trim_end_matches('/');
+        let result = fetch_models(&st, provider, &format!("{base}/models")).await;
+        let latency_ms = started.elapsed().as_millis() as u64;
+        return Ok(Json(match result {
+            Ok(_) => ProviderProbe {
+                ok: true,
+                detail: "the resource answers with this key; add models by their deployment name".into(),
+                latency_ms,
+                models: None,
+            },
+            Err(e) => ProviderProbe { ok: false, detail: e.message, latency_ms, models: None },
+        }));
+    }
     let result = discover(&st, &snap, provider).await;
     let latency_ms = started.elapsed().as_millis() as u64;
     Ok(Json(match result {

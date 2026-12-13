@@ -128,6 +128,11 @@ pub(crate) fn chat_completions(call: &Call<'_>, flavour: Flavour) -> Result<Repl
     }
     body["service_tier"] = json!(turn.tier.as_deref().unwrap_or("default"));
     body["system_fingerprint"] = json!(FINGERPRINT);
+    if flavour == Flavour::Azure {
+        let filtered = body["choices"][0]["finish_reason"] == "content_filter";
+        body["prompt_filter_results"] = super::azure::prompt_filter_results();
+        body["choices"][0]["content_filter_results"] = super::azure::filter_results(filtered);
+    }
     Ok(Reply::Json(body))
 }
 
@@ -300,17 +305,23 @@ fn chunks(turn: &Turn, id: &str, call_id: &str, include_usage: bool, flavour: Fl
         }
         sse(None, &chunk)
     };
+    let azure = flavour == Flavour::Azure;
     let delta = |delta: Value, finish_reason: Option<&str>| {
-        chunk(
-            json!([{ "index": 0, "delta": delta, "logprobs": null, "finish_reason": finish_reason }]),
-            null_usage.then_some(Value::Null),
-        )
+        let mut choice = json!({ "index": 0, "delta": delta, "logprobs": null, "finish_reason": finish_reason });
+        if azure {
+            choice["content_filter_results"] = super::azure::filter_results(false);
+        }
+        chunk(json!([choice]), null_usage.then_some(Value::Null))
     };
 
     let mut frames = Vec::new();
     if flavour == Flavour::DeepSeek {
         // DeepSeek keeps a waiting connection open with SSE comments.
         frames.push(Frame::meta(": keep-alive\n\n"));
+    }
+    if azure {
+        // Azure opens with the prompt filters' results alone, before the role.
+        frames.push(Frame::meta(sse(None, &super::azure::prompt_filter_chunk(null_usage))));
     }
     match &turn.output {
         Output::Text(text) => {
@@ -345,6 +356,9 @@ fn chunks(turn: &Turn, id: &str, call_id: &str, include_usage: bool, flavour: Fl
     }
     let finish = turn.stop_reason("stop", "tool_calls");
     let mut finish_choice = json!({ "index": 0, "delta": {}, "logprobs": null, "finish_reason": finish });
+    if azure {
+        finish_choice["content_filter_results"] = super::azure::filter_results(finish == "content_filter");
+    }
     if flavour == Flavour::GeminiOpenai && matches!(turn.output, Output::Text(_)) {
         // The signature of a text answer comes on the last chunk (recorded: gemini-openai/chat-stream).
         finish_choice["delta"] =

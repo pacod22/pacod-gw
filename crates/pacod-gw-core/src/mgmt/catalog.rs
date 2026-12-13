@@ -72,7 +72,11 @@ pub fn vendor_of(provider: &Provider) -> Option<String> {
     match provider.catalog_vendor.as_deref().map(str::trim) {
         Some("none") => None,
         Some(v) if !v.is_empty() => Some(v.to_ascii_lowercase()),
-        _ => preset_for_base_url(&provider.base_url).and_then(|p| p.catalog_vendor).map(str::to_owned),
+        _ => preset_for_base_url(&provider.base_url)
+            .and_then(|p| p.catalog_vendor)
+            .map(str::to_owned)
+            // A resource behind a domain of its own is known by Azure's `api-key` scheme.
+            .or_else(|| provider.is_azure().then(|| "azure".to_owned())),
     }
 }
 

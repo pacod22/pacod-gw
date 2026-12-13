@@ -14,8 +14,8 @@ use std::str::FromStr;
 use pacod_gw_core::crypto::keys::{API_KEY_PREFIX, id_of};
 use pacod_gw_core::model::repo::{Modalities, capability_presets, is_model_name, suggested_preset, suggestion};
 use pacod_gw_core::model::{
-    Algorithm, AuditMode, AuthScheme, Capabilities, Family, ModelKind, Platform, ProviderPreset, Rates,
-    UnsupportedParams, is_slug, provider_presets,
+    Algorithm, AuditMode, AuthScheme, Capabilities, Family, ModelKind, ProviderPreset, Rates, UnsupportedParams,
+    azure_base_url_problem, is_slug, placeholder_in, provider_presets,
 };
 
 use pacod_gw_core::model::{OnError, PluginMode};
@@ -695,11 +695,21 @@ fn providers(r: &mut Reader, default_timeout: u32) -> Vec<ProviderCfg> {
             r.errors.push(format!("{}: \"{base_url}\" is not an http(s) URL", v("BASE_URL")));
             continue;
         }
-        if preset.platform == Platform::Vertex && base_url.contains("YOUR-PROJECT") {
+        if let Some(placeholder) = placeholder_in(&base_url) {
+            let what = match placeholder {
+                "YOUR-PROJECT" => "your Google Cloud project and location",
+                "YOUR-RESOURCE" => "your Azure OpenAI resource",
+                _ => "what the preset leaves open",
+            };
             r.errors.push(format!(
-                "{}: name your Google Cloud project and location in the base URL (see the vertex preset)",
-                v("BASE_URL")
+                "{}: name {what} in the base URL, in place of {placeholder} (see the {} preset)",
+                v("BASE_URL"),
+                preset.name
             ));
+            continue;
+        }
+        if let Some(why) = azure_base_url_problem(&base_url) {
+            r.errors.push(format!("{}: {why}", v("BASE_URL")));
             continue;
         }
         let timeout_seconds =
@@ -1320,6 +1330,10 @@ mod tests {
             ("PGW_PROVIDER_OPEN_AI_KEY", "x"),
             ("PGW_PROVIDER_MYSTERY_KEY", "x"),
             ("PGW_PROVIDER_VERTEX_KEY", "{}"),
+            ("PGW_PROVIDER_AZURE_KEY", "azure-key"),
+            ("PGW_PROVIDER_AZDATED_PRESET", "azure"),
+            ("PGW_PROVIDER_AZDATED_KEY", "azure-key"),
+            ("PGW_PROVIDER_AZDATED_BASE_URL", "https://acme.openai.azure.com/openai/v1?api-version=2024-10-21"),
             ("PGW_MODEL_BAD", "nowhere/model"),
             ("PGW_MODEL_DUP", "openai/gpt-5.6-luna"),
             ("PGW_MODEL_PRICED", "openai/x"),
@@ -1336,6 +1350,8 @@ mod tests {
         has("PGW_PROVIDER_OPEN_AI_KEY: Provider has no attribute _AI_KEY");
         has("\"mystery\" is not a preset");
         has("name your Google Cloud project");
+        has("PGW_PROVIDER_AZURE_BASE_URL: name your Azure OpenAI resource in the base URL, in place of YOUR-RESOURCE");
+        has("PGW_PROVIDER_AZDATED_BASE_URL: Azure's v1 API takes no api-version");
         has("\"nowhere/model\" does not start with a provider name");
         has("the model name \"openai/gpt-5.6-luna\" is used twice");
         has("\"input=abc\" is not rate=number");

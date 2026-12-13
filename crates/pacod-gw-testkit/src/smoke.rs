@@ -46,12 +46,14 @@ pub struct LiveKeys {
     pub glm: Option<String>,
     /// TypeSafe's key, for one Jev classification through the intent plugin.
     pub typesafe: Option<String>,
+    /// One of an Azure OpenAI resource's two keys.
+    pub azure: Option<String>,
 }
 
 impl LiveKeys {
     /// Every key that is set, for redaction and log scans.
     pub fn all(&self) -> Vec<String> {
-        [&self.openai, &self.anthropic, &self.gemini, &self.deepseek, &self.glm, &self.typesafe]
+        [&self.openai, &self.anthropic, &self.gemini, &self.deepseek, &self.glm, &self.typesafe, &self.azure]
             .into_iter()
             .flatten()
             .cloned()
@@ -67,6 +69,9 @@ pub struct LiveModels {
     pub gemini: Option<String>,
     pub deepseek: Option<String>,
     pub glm: Option<String>,
+    /// The Azure OpenAI resource, `https://<resource>.openai.azure.com`, and the name of one of
+    /// its chat deployments. Azure has no model the smoke test could pick.
+    pub azure: Option<(String, String)>,
 }
 
 /// One line of the report.
@@ -981,6 +986,8 @@ impl Smoke {
             ("gemini", "/emulate/gemini/v1beta", "gemini-3.8-flash", "gemini-3-flash"),
             // Vertex AI's express mode: an API key, so no token to mint against Google.
             ("vertex-express", "/emulate/vertex/v1/publishers/google", "gemini-3.8-flash", "gemini-3-flash"),
+            // Azure OpenAI: the key in `api-key`, the model by its deployment's name.
+            ("azure", "/emulate/azure/openai/v1", "gpt-5.6-luna", "openai-gpt-5-6"),
         ];
         let mut calls = 0;
         let result: anyhow::Result<String> = async {
@@ -2887,6 +2894,75 @@ impl Smoke {
             self.record(&format!("{label}: managed call with cost"), result);
             calls += 3;
             live_others.push((label, model));
+        }
+
+        // Azure OpenAI: the operator's resource, its deployment by name. The probe must find the
+        // deployment, and must not find one the resource lacks.
+        match (keys.azure.clone(), models.azure.clone()) {
+            (Some(secret), Some((endpoint, deployment))) => {
+                let result: anyhow::Result<String> = async {
+                    let (_, presets) = self.api("GET", "/provider-presets", None).await?;
+                    let p = presets
+                        .as_array()
+                        .and_then(|l| l.iter().find(|p| p["name"] == "azure"))
+                        .cloned()
+                        .context("no preset azure")?;
+                    // The resource's address, or its v1 API's.
+                    let base = format!("{}/openai/v1", endpoint.trim_end_matches('/').trim_end_matches("/openai/v1"));
+                    let extra = json!({ "auth": p["auth"], "quirks": p["quirks"] });
+                    let (provider, _) = self.provider_named("azure", "openai", &base, &secret, extra).await?;
+                    let missing = format!("pgw-smoke-missing-{}", self.suffix);
+                    let body = json!({ "name": format!("live-{}/azure/missing", self.suffix),
+                                       "provider_id": provider, "upstream_id": missing, "free": true });
+                    let id = Self::id(&self.create("/models", body).await?)?;
+                    let (st, v) =
+                        self.api("POST", &format!("/models/{id}/transition"), Some(json!({ "to": "active" }))).await?;
+                    if st == 200 || !v.to_string().contains("no deployment named") {
+                        bail!(
+                            "the probe did not refuse a deployment the resource lacks ({st}): {}",
+                            short(&v.to_string())
+                        );
+                    }
+                    // The gateway suggests the capabilities from the deployment's name.
+                    let model = format!("live-{}/azure/{deployment}", self.suffix);
+                    let body = json!({ "name": model, "provider_id": provider, "upstream_id": deployment });
+                    let id = Self::id(&self.create("/models", body).await?)?;
+                    let rates = json!({ "currency": "USD", "input": 2.0, "output": 10.0 });
+                    let (st, v) = self.api("PUT", &format!("/models/{id}/price"), Some(rates)).await?;
+                    if st != 201 {
+                        bail!("setting the price answered {st}: {}", short(&v.to_string()));
+                    }
+                    let (st, v) =
+                        self.api("POST", &format!("/models/{id}/transition"), Some(json!({ "to": "active" }))).await?;
+                    if st != 200 {
+                        bail!("the probe did not find the deployment {deployment} ({st}): {}", short(&v.to_string()));
+                    }
+                    self.create(&format!("/orgs/{}/grants", sc.org), json!({ "model_id": id })).await?;
+                    // The same dialect: no chunk without choices reaches the caller.
+                    let r = self
+                        .call(
+                            &sc.key,
+                            "/v1/chat/completions",
+                            &[],
+                            json!({ "model": model, "max_completion_tokens": 512, "messages": prompt, "stream": true,
+                                    "stream_options": { "include_usage": true } }),
+                        )
+                        .await?;
+                    Self::expect_ok(&r)?;
+                    if !r.text.contains("data: [DONE]") || r.text.contains("\"prompt_filter_results\"") {
+                        bail!("the stream: {}", short(&r.text));
+                    }
+                    live_others.push(("Azure OpenAI", model));
+                    Ok(format!("deployment {deployment} found, a missing one refused, a stream, {}", Self::delay(&r)))
+                }
+                .await;
+                calls += 1;
+                self.record("Azure OpenAI: provider, probes and a stream", result);
+            }
+            _ => self.skip(
+                "Azure OpenAI",
+                "AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY and AZURE_OPENAI_DEPLOYMENT are not all set",
+            ),
         }
 
         // Gemini's native API through proxy mode: the key in Google's header and in its query,

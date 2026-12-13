@@ -743,10 +743,11 @@ async fn an_upload_applies_any_format_and_waits_for_no_run() {
         json!({ "litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 0.000002,
                 "output_cost_per_token": 0.00001, "max_input_tokens": 300000 }),
     );
+    // Bedrock's entries, which the catalogue leaves out.
     for i in 0..30_000 {
         litellm.insert(
-            format!("azure/padding-{i}"),
-            json!({ "litellm_provider": "azure", "mode": "chat", "input_cost_per_token": 0.000001 }),
+            format!("bedrock/padding-{i}"),
+            json!({ "litellm_provider": "bedrock", "mode": "chat", "input_cost_per_token": 0.000001 }),
         );
     }
     let body = Value::Object(litellm).to_string();

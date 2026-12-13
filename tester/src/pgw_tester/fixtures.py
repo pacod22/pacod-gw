@@ -68,6 +68,16 @@ MOCK_EXTRA = {
         "xai-reasoning",
         {},
     ),
+    # Azure OpenAI: the key in `api-key`, the model by the name of its deployment.
+    "azure": (
+        "tester-mock-azure",
+        "azure",
+        "/emulate/azure/openai/v1",
+        "tester-mock/azure-mock",
+        "gpt-5.6-luna",
+        "openai-gpt-5-6",
+        {},
+    ),
     # Vertex AI's express mode: an API key, so no token to mint at Google.
     "vertex": (
         "tester-mock-vertex",

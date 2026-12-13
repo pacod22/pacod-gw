@@ -363,9 +363,22 @@ async fn open(
     }
     // A model named in the query is checked like any model call; without one the session
     // reaches whatever the credential reaches, so it needs one of the caller's own.
-    let model = uri.query().and_then(|q| {
-        url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "model").map(|(_, v)| v.into_owned())
-    });
+    let named = |name: &str| {
+        uri.query().and_then(|q| {
+            url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == name).map(|(_, v)| v.into_owned())
+        })
+    };
+    let model = named("model");
+    // Azure OpenAI's preview Realtime API serves the `deployment` its query names, whatever
+    // `model` says: that is the model checked.
+    let model = match (model, provider.doc.is_azure().then(|| named("deployment")).flatten()) {
+        (Some(m), Some(d)) if m != d => {
+            return Err(GwError::not_allowed(format!(
+                "the query names the model \"{m}\" and the deployment \"{d}\"; Azure OpenAI serves the deployment"
+            )));
+        }
+        (model, deployment) => deployment.or(model),
+    };
     let target = match model {
         Some(m) => {
             let t = resolve_upstream(snap, &caller.workspace, &caller.key, &provider, &m)?;

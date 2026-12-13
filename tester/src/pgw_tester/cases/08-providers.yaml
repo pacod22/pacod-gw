@@ -3,7 +3,8 @@ title: Providers beyond OpenAI and Anthropic
 description: >
   Gemini's own API in managed mode through every interface, and tool loops whose second turn
   only works when the gateway carries the first turn's thought signature or reasoning back:
-  Gemini 3 refuses a call without its signature, DeepSeek one without its reasoning.
+  Gemini 3 refuses a call without its signature, DeepSeek one without its reasoning. In mock
+  mode also Azure OpenAI, whose streams open with a chunk without choices.
 cases:
   - id: providers-gemini-interfaces
     title: "Gemini's own API: reachable from all three interfaces"
@@ -160,3 +161,32 @@ cases:
                 content: [{ type: tool_result, tool_use_id: "{{call}}", content: "18 degrees, light rain" }]
         expect:
           status: 200
+
+  - id: providers-azure-mock
+    title: "Azure OpenAI: a deployment by name, through the OpenAI and the Anthropic interface"
+    modes: [mock]
+    steps:
+      - name: the stream's chunk of the prompt filters' results alone never reaches the caller
+        call:
+          method: POST
+          path: /v1/chat/completions
+          body:
+            model: "{{model.azure}}"
+            stream: true
+            stream_options: { include_usage: true }
+            messages: [{ role: user, content: "Reply with the single word: pong" }]
+        expect:
+          body:
+            ends_with: "data: [DONE]"
+            contains: '"cost":{'
+            not_contains: "prompt_filter_results"
+      - name: translated, the message has an id
+        call:
+          method: POST
+          path: /v1/messages
+          headers: { anthropic-version: "2023-06-01" }
+          body: { model: "{{model.azure}}", max_tokens: 256, messages: [{ role: user, content: "hello" }] }
+        expect:
+          json:
+            type: message
+            id: { matches: "." }

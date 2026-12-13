@@ -191,7 +191,8 @@ fn key_hint(headers: &HeaderMap) -> Option<String> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
         .or_else(|| headers.get("x-api-key").and_then(|v| v.to_str().ok()))
-        .or_else(|| headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()))?;
+        .or_else(|| headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()))
+        .or_else(|| headers.get("api-key").and_then(|v| v.to_str().ok()))?;
     let id = id_of(presented.trim(), API_KEY_PREFIX)?;
     // A name, not something pasted in its place.
     (id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| id.to_owned())
@@ -249,6 +250,9 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert("x-goog-api-key", "pgw_x-y_secret".parse().unwrap());
         assert_eq!(key_hint(&h), None, "only names the configuration can hold");
+        let mut h = HeaderMap::new();
+        h.insert("api-key", "pgw_azuresdk_s3cretS3cretS3cret".parse().unwrap());
+        assert_eq!(key_hint(&h).as_deref(), Some("azuresdk"), "Azure's SDKs send the key as api-key");
         assert_eq!(key_hint(&HeaderMap::new()), None);
     }
 }

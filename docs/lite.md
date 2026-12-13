@@ -109,9 +109,11 @@ Rules:
 
 The label in lower case is the provider's name, as in model names (`anthropic/…`) and proxy
 paths (`/proxy/anthropic/…`). A name that is one of the presets needs only its key: `openai`,
-`anthropic`, `gemini`, `gemini-openai`, `vertex`, `vertex-express`, `glm`, `glm-cn`,
+`anthropic`, `azure`, `gemini`, `gemini-openai`, `vertex`, `vertex-express`, `glm`, `glm-cn`,
 `deepseek`, `xai`, `kimi`, `kimi-cn`, `groq`, `jina`, `voyage`, `cohere`, `ollama`,
-`ollama-cloud`. The runbook's section on
+`ollama-cloud`. `vertex` and `azure` need `_BASE_URL` too: their preset's address holds a
+placeholder (`YOUR-PROJECT`, `YOUR-RESOURCE`) that the configuration check refuses. An Azure
+OpenAI model's upstream id is its deployment's name. The runbook's section on
 providers says what each preset does.
 
 | Attribute | Meaning |

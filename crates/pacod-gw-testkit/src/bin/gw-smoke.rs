@@ -3,7 +3,8 @@
 //! Provider keys for the live profile and for recording are read from the environment
 //! (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `ZAI_API_KEY`;
 //! for Vertex AI `VERTEX_PROJECT`, `VERTEX_LOCATION` and `VERTEX_CREDENTIALS_FILE`, the path of a
-//! service-account key file) and never taken as arguments, so that they do not show up in a
+//! service-account key file; for Azure OpenAI `AZURE_OPENAI_API_KEY`, with the resource's
+//! `AZURE_OPENAI_ENDPOINT` and a chat `AZURE_OPENAI_DEPLOYMENT`) and never taken as arguments, so that they do not show up in a
 //! process list or a shell history. Nothing this tool prints contains them.
 
 use std::path::PathBuf;
@@ -182,6 +183,7 @@ async fn main() -> ExitCode {
         deepseek: provider_key("DEEPSEEK_API_KEY"),
         glm: provider_key("ZAI_API_KEY"),
         typesafe: provider_key("TYPESAFE_API_KEY"),
+        azure: provider_key("AZURE_OPENAI_API_KEY"),
     };
 
     if let Command::Revocation { samples, id_internal, service, service_secret } = &args.command {
@@ -324,6 +326,7 @@ async fn main() -> ExitCode {
                 gemini: gemini_model,
                 deepseek: deepseek_model,
                 glm: glm_model,
+                azure: provider_key("AZURE_OPENAI_ENDPOINT").zip(provider_key("AZURE_OPENAI_DEPLOYMENT")),
             };
             smoke.run_live(keys, models).await
         }

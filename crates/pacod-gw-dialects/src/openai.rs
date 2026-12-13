@@ -1178,6 +1178,13 @@ impl ProviderStream for Reader {
             });
             return;
         }
+        // Azure OpenAI opens a stream with a chunk of its prompt filters' results alone: no
+        // choices, no usage, an empty id and model. It says nothing of the message, so the
+        // message starts with the next chunk.
+        let no_choices = v.get("choices").and_then(Value::as_array).is_some_and(Vec::is_empty);
+        if no_choices && v.get("usage").is_none_or(Value::is_null) {
+            return;
+        }
         if !self.started {
             self.started = true;
             out.push(Event::MessageStart {
@@ -1895,6 +1902,38 @@ mod tests {
         ]);
         assert_eq!(failed, vec![Event::Error { kind: "upstream_error".into(), message: "overloaded".into() }]);
         assert!(read(&[]).is_empty());
+    }
+
+    #[test]
+    fn azures_prompt_filter_chunk_does_not_start_the_message() {
+        // Azure OpenAI's stream as its documentation shows it: the prompt filters' results first,
+        // with an empty id, then chunks that carry their content filters' results.
+        let filters = r#""content_filter_results":{"hate":{"filtered":false,"severity":"safe"}}"#;
+        let events = read(&[
+            r#"{"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0,"content_filter_results":{"hate":{"filtered":false,"severity":"safe"}}}],"usage":null}"#,
+            &format!(
+                r#"{{"id":"chatcmpl-az","model":"gpt-5.6-luna-2026-10-01","choices":[{{"index":0,"delta":{{"role":"assistant","content":""}},"finish_reason":null,{filters}}}],"usage":null}}"#
+            ),
+            &format!(r#"{{"id":"chatcmpl-az","choices":[{{"index":0,"delta":{{"content":"Hi"}},{filters}}}]}}"#),
+            r#"{"id":"chatcmpl-az","choices":[{"index":0,"delta":{},"finish_reason":"content_filter","content_filter_results":{"hate":{"filtered":true,"severity":"high"}}}]}"#,
+            r#"{"id":"chatcmpl-az","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":1}}"#,
+            "[DONE]",
+        ]);
+        assert_eq!(
+            events[0],
+            Event::MessageStart { id: "chatcmpl-az".into(), model: "gpt-5.6-luna-2026-10-01".into() }
+        );
+        assert!(events.contains(&Event::ContentDelta { index: 0, delta: Delta::Text("Hi".into()) }));
+        assert_eq!(
+            events.last(),
+            Some(&Event::MessageStop {
+                finish: Finish::ContentFilter,
+                native_finish: "content_filter".into(),
+                usage: Some(Usage { input_tokens: 5, output_tokens: 1, ..Default::default() }),
+            })
+        );
+        // A stream of nothing but the filters' chunk is no message.
+        assert!(read(&[r#"{"choices":[],"id":"","prompt_filter_results":[]}"#, "[DONE]"]).is_empty());
     }
 
     #[test]

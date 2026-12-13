@@ -7,7 +7,7 @@ import re
 MARK = "[redacted]"
 # pgw_<id>_<secret>, pgwa_… and pgws_…: keep the prefix and id, drop the secret.
 _GATEWAY_SECRET = re.compile(r"\b(pgw[as]?_[A-Za-z0-9-]+_)[A-Za-z0-9]{8,}")
-SECRET_HEADERS = {"authorization", "x-api-key", "x-goog-api-key", "proxy-authorization", "cookie"}
+SECRET_HEADERS = {"authorization", "x-api-key", "x-goog-api-key", "api-key", "proxy-authorization", "cookie"}
 
 
 class Redactor:

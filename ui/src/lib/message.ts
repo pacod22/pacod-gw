@@ -411,6 +411,7 @@ export const RESERVED_HEADERS = new Set([
 	'authorization',
 	'x-api-key',
 	'x-goog-api-key',
+	'api-key',
 	'proxy-authorization',
 	'cookie',
 	'host',
