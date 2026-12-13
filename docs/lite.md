@@ -153,7 +153,7 @@ wrong, for a fine-tuned or a new model for example.
 
 ```sh
 PGW_MODEL_SONNET=anthropic/claude-sonnet-5-5
-PGW_MODEL_SONNET_PRICE=input=3,output=15,cache_read=0.3,cache_write_5m=3.75
+PGW_MODEL_SONNET_PRICE=input=2,output=10,cache_read=0.1,cache_write_5m=2.5
 PGW_MODEL_FLASH=gemini-3.8-flash
 PGW_MODEL_FLASH_PROVIDER=gemini
 ```

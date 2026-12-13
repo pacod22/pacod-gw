@@ -1222,7 +1222,7 @@ A price belongs to a model and has versions.
 - **No default price.** A model cannot be activated without a price or an explicit "free". If a price is missing at settlement, cost is empty, the event is flagged `price_missing` and an alert fires.
 - Local models (Ollama) are "free" or carry an admin-set rate.
 
-Worked example, with Anthropic's published rates for Claude Sonnet 5.5 (2.00 input, 10.00 output, 0.20 cache read, USD per 1M): 812 input, 6 100 cached and 420 output tokens cost 0.001624 + 0.001220 + 0.004200 = 0.007044 USD. Charged without the cache rate, the same call would be 0.018024 USD.
+Worked example, with Anthropic's published rates for Claude Sonnet 5.5 (2.00 input, 10.00 output, 0.10 cache read, USD per 1M): 812 input, 6 100 cached and 420 output tokens cost 0.001624 + 0.000610 + 0.004200 = 0.006434 USD. Charged without the cache rate, the same call would be 0.018024 USD.
 
 ### 13.3 Price tracker
 
