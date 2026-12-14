@@ -446,6 +446,113 @@ async fn a_second_identical_sync_writes_nothing() {
     assert_eq!(writes(&gw).await, before, "nothing was written");
 }
 
+/// Sets the provider's price factor (`null` takes it away).
+async fn set_factor(gw: &TestGw, provider_id: &str, factor: Value) {
+    let (_, mut p) = gw.api("GET", &format!("/providers/{provider_id}"), None).await;
+    p["price_factor"] = factor;
+    let (st, v) = gw.api("PUT", &format!("/providers/{provider_id}"), Some(p)).await;
+    assert_eq!(st, 200, "{v}");
+}
+
+/// The model's price in effect, whole.
+async fn price_in_effect(gw: &TestGw, model_id: &str) -> Value {
+    let (_, v) = gw.api("GET", &format!("/models/{model_id}/prices"), None).await;
+    v.as_array().and_then(|l| l.iter().find(|p| p["status"] == "active")).cloned().unwrap_or(Value::Null)
+}
+
+/// A provider's contract on its list prices: what the sync gives its models is scaled, every rate
+/// of it, and the same list price at the same factor writes nothing new. A pin stands, and a new
+/// factor prices the models again at once.
+#[tokio::test]
+async fn a_providers_price_factor_scales_its_list_prices_and_a_new_one_applies_at_once() {
+    let s = sources().await;
+    // Figures that are not exact in binary, as list prices are.
+    let mut odd = entry("gpt-odd", 0.3, 1.1, 128_000);
+    odd["price"]["rates"]["cache_read"] = json!(0.03);
+    odd["price"]["variants"] = json!({ "batch": { "input": 0.15, "output": 0.55 } });
+    odd["price"]["tiers"] = json!([{ "above_input_tokens": 200_000, "input": 0.6, "output": 2.2 }]);
+    *s.catalog.lock().unwrap() = catalog(json!([odd, entry("gpt-pin", 2.0, 8.0, 128_000)]));
+    let gw = gateway(&s, None).await;
+    let p = provider(&gw).await;
+    set_factor(&gw, &p, json!(0.85)).await;
+    let a = gw.draft_model(&p, "openai/gpt-odd", "gpt-odd", json!({})).await;
+    let pin = gw.draft_model(&p, "openai/gpt-pin", "gpt-pin", json!({})).await;
+    let body = json!({ "currency": "USD", "input": 9.0, "output": 9.0 });
+    assert_eq!(gw.api("PUT", &format!("/models/{pin}/price"), Some(body)).await.0, 201);
+    assert_eq!(gw.api("POST", &format!("/models/{pin}/price/pin"), Some(json!({ "pinned": true }))).await.0, 200);
+
+    set_job(&gw, json!({ "source": "pacod_aggregator" })).await;
+    let run = sync(&gw).await;
+    assert_eq!(outcome(&run, "openai/gpt-odd")["outcome"], "applied", "{run}");
+    assert_eq!(outcome(&run, "openai/gpt-pin")["outcome"], "pinned", "{run}");
+    let v = price_in_effect(&gw, &a).await;
+    assert_eq!(
+        (v["input"].as_f64(), v["output"].as_f64(), v["cache_read"].as_f64()),
+        (Some(0.255), Some(0.935), Some(0.0255)),
+        "{v}"
+    );
+    assert_eq!(
+        (v["variants"]["batch"]["input"].as_f64(), v["variants"]["batch"]["output"].as_f64()),
+        (Some(0.1275), Some(0.4675))
+    );
+    assert_eq!(
+        (
+            v["tiers"][0]["above_input_tokens"].as_u64(),
+            v["tiers"][0]["input"].as_f64(),
+            v["tiers"][0]["output"].as_f64()
+        ),
+        (Some(200_000), Some(0.51), Some(1.87)),
+        "{v}"
+    );
+    assert!(v["evidence_text"].as_str().unwrap().ends_with("(list price × 0.85, the provider's price factor)"), "{v}");
+    assert_eq!(price(&gw, &pin).await, (9.0, 9.0), "a pinned price stays");
+
+    // The same list price at the same factor: nothing new.
+    let before = writes(&gw).await;
+    let run = sync(&gw).await;
+    assert_eq!(outcome(&run, "openai/gpt-odd")["outcome"], "unchanged", "{run}");
+    assert_eq!(writes(&gw).await, before, "nothing was written");
+
+    // A new factor prices the provider's models at once, from what the source said; taken away,
+    // the list price is back. No sync was needed for either.
+    let syncs = finished_runs(&gw, "catalog_sync").await;
+    set_factor(&gw, &p, json!(1.1)).await;
+    assert_eq!(price(&gw, &a).await, (0.33, 1.21));
+    set_factor(&gw, &p, Value::Null).await;
+    assert_eq!(price(&gw, &a).await, (0.3, 1.1));
+    assert_eq!(price(&gw, &pin).await, (9.0, 9.0), "a pinned price stays");
+    assert_eq!(finished_runs(&gw, "catalog_sync").await, syncs);
+
+    // Out of range, the factor is refused.
+    for bad in [json!(0), json!(-1), json!(11), json!(0.001)] {
+        let (_, mut doc) = gw.api("GET", &format!("/providers/{p}"), None).await;
+        doc["price_factor"] = bad.clone();
+        let (st, v) = gw.api("PUT", &format!("/providers/{p}"), Some(doc)).await;
+        assert_eq!(st, 422, "{bad}: {v}");
+    }
+}
+
+/// The models file and an upload are list prices too; a draft priced from what the file said
+/// takes the factor as well.
+#[tokio::test]
+async fn the_models_file_and_an_upload_are_priced_at_the_providers_factor() {
+    let s = sources().await;
+    let dir = temp_dir("factor");
+    let file = dir.join("models.json");
+    std::fs::write(&file, catalog(json!([entry("gpt-a", 3.0, 12.0, 200_000)])).to_string()).unwrap();
+    let gw = gateway(&s, Some(file)).await;
+    let known = finished_runs(&gw, "catalog_file").await;
+    let p = provider(&gw).await;
+    next_run(&gw, "catalog_file", known).await;
+    set_factor(&gw, &p, json!(0.5)).await;
+    let a = gw.draft_model(&p, "openai/gpt-a", "gpt-a", json!({})).await;
+    assert_eq!(price(&gw, &a).await, (1.5, 6.0));
+
+    let (st, v) = upload(&gw, "auto", catalog(json!([entry("gpt-a", 4.0, 16.0, 200_000)]))).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(price(&gw, &a).await, (2.0, 8.0));
+}
+
 #[tokio::test]
 async fn a_price_a_source_repeats_is_confirmed_as_of_the_sources_own_date() {
     use jiff::{SignedDuration, Timestamp};

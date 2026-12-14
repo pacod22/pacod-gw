@@ -113,6 +113,9 @@ impl Resource for Provider {
         if !(1..=600).contains(&input.default_timeout_seconds) {
             return Err(ApiError::invalid("default_timeout_seconds must be between 1 and 600"));
         }
+        if input.price_factor.is_some_and(|f| !crate::model::provider::PRICE_FACTORS.contains(&f)) {
+            return Err(ApiError::invalid("price_factor must be between 0.01 and 10 (0.85 for 15% off)"));
+        }
         let q = &input.quirks;
         if q.reasoning_field.is_empty() || q.drop_fields.len() > 32 || q.drop_fields.iter().any(|f| f.is_empty()) {
             return Err(ApiError::invalid(
@@ -173,9 +176,25 @@ impl Resource for Provider {
     }
 
     /// A provider created or changed may serve models the models file prices: the file is read
-    /// again at the next round of upkeep.
-    async fn after_commit(st: &AdminState, _obj: &Obj<Self>, _existing: Option<&Obj<Self>>) {
+    /// again at the next round of upkeep. A changed price factor prices the provider's models
+    /// again at once, from what the sources last said, or asks the sync to: the models file would
+    /// otherwise keep a price whose source did not change.
+    async fn after_commit(st: &AdminState, obj: &Obj<Self>, existing: Option<&Obj<Self>>) {
         st.catalog.file_changed();
+        if existing.is_none_or(|e| e.doc.price_factor == obj.doc.price_factor) {
+            return;
+        }
+        let snap = st.config.snapshot();
+        let mut models: Vec<_> = snap
+            .models
+            .values()
+            .filter(|m| m.doc.provider_id == obj.id)
+            .filter(|m| !matches!(m.doc.state, crate::model::ModelState::Retired | crate::model::ModelState::Disabled))
+            .collect();
+        models.sort_by(|a, b| a.doc.name.cmp(&b.doc.name));
+        for m in models {
+            super::pricejob::request_run_for_model(st, &snap, &m.id, &m.doc).await;
+        }
     }
 }
 

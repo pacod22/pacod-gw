@@ -612,7 +612,8 @@ default from pacod-aggregator. Migrations `0024_price_pages`, `0025_discovery_sc
    its extraction template are no longer read, and its source is the default. For an installation
    without outbound access, name a models file and use the source `file`, or switch the sync off.
 2. Prices now apply whatever the size of the change and over prices entered by hand. Pin the
-   prices that must stay as they are, such as negotiated rates, before the first sync.
+   prices that must stay as they are, such as negotiated rates, before the first sync. A
+   discount on all of a provider's list prices is its price factor instead (Model data, below).
 3. A provider at an address no preset knows has no vendor, so no catalogue covers it. Set its
    `catalog_vendor` (console: the provider's settings); `none` keeps it out on purpose.
 4. A schedule with numeric days of the week was read one day late before (1 was Sunday): check
@@ -2295,6 +2296,21 @@ How a catalogue applies:
   kept blank against a source that states it. A flag has no blank, so `false` stands.
 - A vendor whose list shrank to less than half of what the source listed before is left alone:
   a source that lost most of a vendor's models is more likely broken than the vendor gone.
+
+**A provider's price factor** (`price_factor`, console: the provider's settings) multiplies the
+list prices of the sync, the models file and uploads for that provider's models.
+
+- Use it for what a contract makes of the list price: `0.85` for an Enterprise Agreement's 15%
+  off, `1.1` for an Azure Data Zone deployment, which costs about a tenth more than the Global
+  price the catalogue has.
+- Every rate is scaled, the variants' and the long-context tiers' too, and the price's evidence
+  says so.
+- Prices entered by hand, pinned prices and `/prices/import` are taken as they are.
+- The same list price at the same factor writes nothing new at the next sync.
+- A changed factor prices the provider's models again at once, from what the sources last said.
+- What reads a price sees the scaled one: costs, spending limits, routing by cost, and the
+  broker's offers.
+- It takes 0.01 to 10. Unset, the list prices apply.
 
 **The models file** (`PGW_MODELS_FILE`, or `[models] file`) comes first. It is read at every
 start, again after a provider was created or changed, and when a draft needs a price, so that

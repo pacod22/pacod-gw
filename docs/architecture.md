@@ -325,15 +325,16 @@ catalogues, in `mgmt/catalog.rs`. A round of upkeep reads the models file when i
 the sync (job `catalog_sync`) on the price job's schedule or when asked; uploads run in their
 request (`catalog_upload`). Each reads its source into a catalogue (`pacod.catalog/v1`, with the
 vendored `pacod-agg-catalog`) and applies it alike. The provider's vendor comes from its preset
-or `catalog_vendor`, and `Catalog::find` finds the entry of a model, unique matches only. Prices
-go through `pricejob::decide`, which applies every valid price unless the model's price is
-pinned, and confirms as of the source's own date a price it repeats. Properties go through
+or `catalog_vendor`, and `Catalog::find` finds the entry of a model, unique matches only. A
+price becomes a candidate at the provider's `price_factor` (`convert::scaled`) and goes through
+`pricejob::decide`, which applies every valid price unless the model's price is pinned, and confirms as of the source's own date a price it repeats. Properties go through
 `repo::write_model_fields`, shared with discovery's apply, which records the source that owns
 the field (`Model::facts_from`). Models the aggregator or the models file lists that the
 repository lacks become discovery proposals of source `catalog` and `file`. What each source
 last said is kept outside the configuration in `catalog_seen`, for models the gateway has and
 those it does not: a property applies only when the source changed it, or to a model no source has read yet, a value of the models
-file only when the file changed, and a draft is priced at once from what the sources said.
+file only when the file changed, and a draft is priced at once from what the sources said, as
+are a provider's models when its price factor changes.
 `catalog/convert.rs` turns an entry into the gateway's objects; `catalog/fetch.rs` fetches, through
 the egress policy for an address an administrator named, and with the operator's token to the
 aggregator's address alone.

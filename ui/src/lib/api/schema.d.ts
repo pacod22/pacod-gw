@@ -4223,6 +4223,14 @@ export interface components {
              *     its models out of the model-data sync. Unset: the vendor of the preset at its address.
              */
             catalog_vendor?: string | null;
+            /**
+             * Format: double
+             * @description Multiplies the list prices that the model-data sync, the models file and catalogue
+             *     uploads give this provider's models, as its contract has them: 0.85 for 15% off, 1.1 for
+             *     an Azure Data Zone deployment. Prices entered by hand, pinned prices and `/prices/import`
+             *     are left as they are. Unset: the list prices.
+             */
+            price_factor?: number | null;
         };
         /** @description The dialect a provider speaks. */
         Family: "anthropic" | "openai" | "gemini" | "ollama" | "typesafe" | "cohere";
@@ -4496,6 +4504,14 @@ export interface components {
              *     its models out of the model-data sync. Unset: the vendor of the preset at its address.
              */
             catalog_vendor?: string | null;
+            /**
+             * Format: double
+             * @description Multiplies the list prices that the model-data sync, the models file and catalogue
+             *     uploads give this provider's models, as its contract has them: 0.85 for 15% off, 1.1 for
+             *     an Azure Data Zone deployment. Prices entered by hand, pinned prices and `/prices/import`
+             *     are left as they are. Unset: the list prices.
+             */
+            price_factor?: number | null;
         };
         /** @description What a change would do. Nothing was changed. */
         DryRun4: {

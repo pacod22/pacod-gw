@@ -17,6 +17,7 @@ use axum::body::Bytes;
 use axum::extract::{Query, State};
 use jiff::Timestamp;
 use pacod_agg_catalog::{self as cat, Catalog, Format, Found};
+use pacod_gw_events::jobs::PriceCandidate;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,10 +29,12 @@ use super::resources::pricejob::{ModelResult, PriceRunResult, counts, decide, re
 use super::resources::repo::write_model_fields;
 use crate::catalog::convert;
 use crate::catalog::fetch::Fetcher;
+use crate::model::provider::PRICE_FACTORS;
 use crate::model::repo::model_fact;
 use crate::model::{
     CatalogSource, Doc, Model, ModelKind, ModelState, Obj, Price, Provider, Status, new_id, preset_for_base_url,
 };
+use crate::snapshot::Snapshot;
 use crate::store::AuditEntry;
 use crate::store::catalog::Seen;
 use crate::store::jobs::JobRun;
@@ -209,7 +212,7 @@ async fn apply(st: &AdminState, r: &Reading<'_>) -> ApiResult<(Vec<ModelResult>,
                 result(name, "kept", "the file's price did not change since it was last read")
             }
             Some(p) => {
-                let c = convert::candidate(&m.id, p, r.candidate_source, &r.url);
+                let c = candidate(&snap, &m.doc.provider_id, &m.id, p, r.candidate_source, &r.url);
                 let mut res = decide(&mut tx, &snap, &model, &c, &audit).await?;
                 res.page = c.evidence_url;
                 res
@@ -292,7 +295,7 @@ async fn apply(st: &AdminState, r: &Reading<'_>) -> ApiResult<(Vec<ModelResult>,
 /// source no longer lists are resolved where it lists the vendor completely.
 async fn propose(
     st: &AdminState,
-    snap: &crate::snapshot::Snapshot,
+    snap: &Snapshot,
     r: &Reading<'_>,
     index: &cat::Index<'_>,
     vendors: &HashMap<String, String>,
@@ -559,6 +562,29 @@ pub async fn upkeep(st: &AdminState) {
     }
 }
 
+/// A catalogue entry's price as the candidate for a model of `provider_id`: at the provider's
+/// price factor, where it has one. A factor outside the range the API takes, which a configuration
+/// import does not check, is left out with a warning rather than make every price invalid.
+fn candidate(
+    snap: &Snapshot,
+    provider_id: &str,
+    model_id: &str,
+    price: &cat::Price,
+    source: &str,
+    fallback_url: &str,
+) -> PriceCandidate {
+    let c = convert::candidate(model_id, price, source, fallback_url);
+    let Some(provider) = snap.providers.get(provider_id) else { return c };
+    match provider.doc.price_factor {
+        None | Some(1.0) => c,
+        Some(f) if PRICE_FACTORS.contains(&f) => convert::scaled(c, f),
+        Some(f) => {
+            tracing::warn!(provider = %provider.doc.name, factor = f, "the provider's price_factor is outside 0.01 to 10 and is left out");
+            c
+        }
+    }
+}
+
 /// Prices a model at once from what the sources last said: a draft accepted from discovery, or
 /// a model that has just become active. The job's source comes first, then the models file.
 /// `false` when neither prices it.
@@ -592,7 +618,7 @@ pub async fn price_from_seen(st: &AdminState, model_id: &str) -> ApiResult<bool>
         let mut audit = AuditEntry::system("model-data");
         audit.kind = Price::KIND.into();
         audit.detail = json!({ "source": source.name(), "for": "activation" });
-        let c = convert::candidate(model_id, price, "feed", &address_of(st, job, source));
+        let c = candidate(&snap, &m.doc.provider_id, model_id, price, "feed", &address_of(st, job, source));
         let r = decide(&mut tx, &snap, &model, &c, &audit).await?;
         st.commit(tx).await?;
         if matches!(r.outcome.as_str(), "applied" | "unchanged" | "pinned") {
