@@ -40,6 +40,7 @@ RESERVED_HEADERS = {
     "authorization",
     "x-api-key",
     "x-goog-api-key",
+    "api-key",
     "proxy-authorization",
     "cookie",
     "host",

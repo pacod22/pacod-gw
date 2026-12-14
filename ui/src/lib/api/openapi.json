@@ -21960,6 +21960,11 @@
           },
           {
             "type": "string",
+            "const": "api_key",
+            "description": "`api-key: <key>` (Azure OpenAI)."
+          },
+          {
+            "type": "string",
             "const": "google_service_account",
             "description": "A Google service account's JSON key, from which the gateway mints an access token and\nsends `Authorization: Bearer <token>` (Vertex AI). Gemini family only."
           },

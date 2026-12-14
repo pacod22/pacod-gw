@@ -379,6 +379,18 @@ pub(super) struct ChatStream {
 
 impl ChatStream {
     fn rewrite(&self, data: &Bytes, rec: &CallRecorder) -> Rewritten {
+        // Azure OpenAI opens a stream with its prompt filters' results alone: no choices, no
+        // usage, an empty id. OpenAI's API has no such chunk, and a client that reads
+        // `choices[0]` of every chunk fails on it, so it is left out. Only that chunk: the
+        // filters' results on the choices of later chunks pass.
+        if memmem::find(data, b"\"prompt_filter_results\"").is_some()
+            && let Ok(top) = scan(data)
+            && top.get("prompt_filter_results").is_some()
+            && top.get("usage").is_none_or(|e| e.kind != Kind::Object)
+            && top.raw(data, "choices").is_some_and(|c| c.iter().filter(|b| !b.is_ascii_whitespace()).eq(b"[]"))
+        {
+            return Rewritten::Dropped;
+        }
         // Every chunk of a stream with usage switched on carries `"usage":null`; only the
         // final one has an object there.
         if memmem::find(data, b"\"usage\"").is_none() || memmem::find(data, b"\"usage\":null").is_some() {

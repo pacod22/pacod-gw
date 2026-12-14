@@ -64,9 +64,10 @@ open http://localhost:13000   # the console: admin@example.com / pacod-gw-dev
 authority (runbook, section 11).
 
 `make smoke-live` makes a few tiny calls through the gateway to OpenAI, Anthropic, Gemini,
-DeepSeek and GLM. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-`DEEPSEEK_API_KEY` and `ZAI_API_KEY` from `.env` (see `.env.example`), skips a provider whose
-key is missing, and never prints them. `make record-fixtures` records what Gemini, DeepSeek
+DeepSeek, GLM and Azure OpenAI. It reads `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+`DEEPSEEK_API_KEY` and `ZAI_API_KEY` from `.env` (see `.env.example`), and for Azure OpenAI
+`AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`; it skips a
+provider whose key is missing, and never prints them. `make record-fixtures` records what Gemini, DeepSeek
 and GLM answer to a fixed set of requests (`crates/pacod-gw-testkit/fixtures/`).
 Kimi and Ollama are checked against the mock's emulations only.
 

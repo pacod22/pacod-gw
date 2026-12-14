@@ -469,6 +469,7 @@ pacod-ap and pacod-cms can show its reputation and price on the broker. Template
 | Anthropic | `anthropic` | – |
 | Google Gemini | `gemini` (Gemini's own API), `gemini-openai` (its OpenAI-compatible endpoint) | Use `gemini` unless something needs the compatible endpoint: it returns thought text and takes Gemini's own tools. Both can exist side by side under different names. The key is a Gemini API key from Google AI Studio. Google's SDKs reach every model through the Gemini interface (below), or Gemini itself through proxy mode: base URL `https://<API host>/proxy/<provider name>`. On the shared credential, Gemini's files, context caches and file search stores are refused; a workspace that needs them gets a credential of its own. Capability presets `gemini-3-flash`, `gemini-3-flash-lite`, `gemini-3-pro`, `gemini-2-5`, and `embedding` for `gemini-embedding-001`. |
 | Gemini on Vertex AI | `vertex` (a service account), `vertex-express` (an API key) | For `vertex`, create a service account in the Google Cloud project, give it the role Vertex AI User (`roles/aiplatform.user`) on that project and nothing else, and create a JSON key for it. In the preset's base URL replace `YOUR-PROJECT` with the project id and the location (twice) with the region the models run in. Add the key file as the credential: the credential dialog takes the file, or paste its content. The gateway stores it encrypted, shows only the account and the key id, and gets access tokens with it from Google's token endpoint, which the gateways must reach (`oauth2.googleapis.com`). The token opens the whole project: proxy mode allows only model calls of that project and location, and on the shared credential refuses Cloud Storage objects, the project's data stores and model routing; IAM is what limits the key otherwise, so keep the service account to this one role and project. `vertex-express` takes an express-mode API key instead. Vertex AI has no model list: add models by hand (the ids are Gemini's, for example `gemini-3.8-flash`), with the same capability presets as Gemini. Rotate a key file like any key (section 8): add the new one, then delete the old key in Google Cloud. |
+| Azure OpenAI | `azure` (`https://YOUR-RESOURCE.openai.azure.com/openai/v1`) | Azure's v1 API, which takes no `api-version`. In the preset's base URL replace `YOUR-RESOURCE` with the resource's name; an AI Foundry resource's `https://<name>.services.ai.azure.com/openai/v1` works too, and a resource behind a domain of its own or a private endpoint keeps its address with `auth` `api_key`. The address of the dated API (`…/openai/deployments/…`, `?api-version=`) is refused with the right one. The key is one of the resource's two (KEY1, KEY2), sent as `api-key`. Add models by their **deployment** name: discovery cannot list deployments, and answers 409. Name each deployment after its model, as the Azure portal does, so that the model's capability preset and catalogue price are found (`gpt-5.6-luna` gets `openai-gpt-5-6`); a deployment named otherwise gets `openai-chat` and no price, so set both by hand. Activation probes the deployment with an empty request, which Azure refuses only once it has found the deployment: a name the resource lacks fails the probe. The catalogue's `azure` prices are LiteLLM's for Global Standard deployments; a Data Zone or Regional deployment costs more and is priced by hand. Streams open with a chunk of the content filters' results and no choices: managed mode leaves it out, so no caller sees it. A filtered answer ends with `content_filter`, and a refused prompt is Azure's 400 `content_filter`. Proxy mode relays the dated API too, checking the deployment its path names. Rotate a key by adding the other one as a new credential, then regenerating the old one in Azure (section 8). Checked against Azure's documentation and the mock only. |
 | DeepSeek | `deepseek` | Thinks by default; the effort `none` switches it off. The gateway sends earlier reasoning back on turns with tools. Off-peak rates apply all weekend and on weekdays outside 01:00–04:00 and 06:00–10:00 UTC: LiteLLM's list (key prefix `deepseek`) carries them as the variant `off_peak` with its windows, or enter them by hand (`variants.off_peak` and `windows`). They apply all day on Chinese public holidays too: the preset links the provider to the holiday calendar `cn` (section 12, Holiday calendars); a DeepSeek provider created before needs `holidays` set to `cn`. A JSON schema is emulated in its JSON mode (capability `json_mode`). Capability presets `deepseek`, `deepseek-vision`. |
 | GLM | `glm` (`https://api.z.ai/api/paas/v4`), `glm-cn` (`https://open.bigmodel.cn/api/paas/v4`) | The coding plan has its own address, `https://api.z.ai/api/coding/paas/v4`: change the base URL after choosing `glm`. `glm-cn` is priced in CNY, which needs an exchange rate (section 12, Currencies), and its prices rise with the input length: enter them as tiers. Earlier reasoning reaches the model only with preserved thinking: set the quirk `request_fields` to `{"thinking": {"clear_thinking": false}}`. A quota error (codes 1113, 1308–1311 and 1313–1321) becomes 402 `upstream_quota_exhausted`; a rate limit (1302) or an overload (1305) stays 429 and is retried. LiteLLM lists GLM under the key prefix `zai`. A JSON schema is emulated in its JSON mode (capability `json_mode`). Capability presets `glm-5`, `glm-5-vision`, `glm-4`. |
 | Kimi | `kimi` (`https://api.moonshot.ai/v1`), `kimi-cn` (`https://api.moonshot.cn/v1`) | A key works only in the region that issued it. The gateway leaves sampling parameters out (Kimi fixes them) and always sends earlier reasoning back. LiteLLM lists Kimi under the key prefix `moonshot`. Capability presets `kimi-k3`, `kimi-k2`. Checked against Kimi's documentation and the mock only. |
@@ -483,9 +484,11 @@ pacod-ap and pacod-cms can show its reputation and price on the broker. Template
 `make smoke-live` checks a live installation's providers with the keys in `.env`
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `ZAI_API_KEY`,
 `TYPESAFE_API_KEY` for one Jev classification through the intent plugin,
-and for Vertex AI `VERTEX_PROJECT`, `VERTEX_LOCATION` and `VERTEX_CREDENTIALS_FILE`, the path
-of a service account's key file kept outside the repository); a provider whose key is missing
-is skipped and named.
+for Vertex AI `VERTEX_PROJECT`, `VERTEX_LOCATION` and `VERTEX_CREDENTIALS_FILE`, the path
+of a service account's key file kept outside the repository, and for Azure OpenAI
+`AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`, the name of a chat
+deployment, which the probe must find while it refuses a name the resource lacks); a provider
+whose key is missing is skipped and named.
 
 ### Google's SDKs
 
@@ -585,6 +588,17 @@ core's spool until the analytics service is upgraded.
 release ignores fields it does not know (a key's `tool_bundles`) and reports a limit it cannot
 read (one with the metric `tool_calls`) as a problem and leaves it out. Upgrade every instance,
 gateways on other machines included, before creating tool servers, bundles or such limits.
+The same holds for Azure OpenAI: an older instance cannot read a provider whose `auth` is
+`api_key`, reports it as a problem and leaves it out, so its models fail there until it is
+upgraded.
+
+**Upgrading to the release with Azure OpenAI.** A provider made before it at an Azure OpenAI
+address (`*.openai.azure.com`, `*.services.ai.azure.com`, `*.cognitiveservices.azure.com`) is
+Azure's from now on. Without `auth` set it sends its key as `api-key` instead of a Bearer token
+(Azure's v1 API takes a key either way; a Microsoft Entra token stored as the credential needs
+`auth` set to `bearer`). Its models are probed as deployments, discovery skips it, and proxy mode
+checks the deployment a dated path names. A base URL with `?api-version=` or a
+`/openai/deployments/…` path is refused at its next change: move it to `…/openai/v1`.
 
 **Upgrading to the release with model data.** The price tracker leaves the analytics service.
 The core now takes model information and prices from a daily sync (section 12, Model data), by
@@ -2378,7 +2392,9 @@ A repository model the provider no longer lists is flagged, with a link to the m
 is retired by itself. Platform, Providers, Test asks one provider for its list at once, which
 tests its address and its shared credential. Gemini's speech models (`-tts`) are proposed as
 speech models, which managed mode does not serve on Gemini: use proxy mode for them. Vertex AI
-has no model list: discovery skips its providers.
+has no model list: discovery skips its providers. Neither does Azure OpenAI, whose list names
+the models a resource could deploy and not its deployments: discovery skips its providers too,
+and Test checks only that the resource answers with the key.
 
 Platform, Models, Review queue lists everything that waits for a platform admin, by provider
 and in the order a new model goes through: new at the provider, a draft without a price (and

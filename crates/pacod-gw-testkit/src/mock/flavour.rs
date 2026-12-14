@@ -34,6 +34,9 @@ pub(crate) enum Flavour {
     Ollama,
     /// xAI's Chat Completions (docs.x.ai; nothing recorded).
     Xai,
+    /// Azure OpenAI's v1 API below `/openai/v1`: an `api-key`, deployments by name, and the
+    /// content filters' results (Azure's documentation; nothing recorded). See `azure.rs`.
+    Azure,
 }
 
 impl Flavour {
@@ -51,6 +54,7 @@ impl Flavour {
             "vertex" => Flavour::Vertex,
             "ollama" => Flavour::Ollama,
             "xai" => Flavour::Xai,
+            "azure" => Flavour::Azure,
             _ => return (Flavour::OpenAi, path),
         };
         // `tail` lost its leading slash in the split; the original keeps it.
@@ -76,7 +80,12 @@ impl Flavour {
             Flavour::Glm => !disabled,
             Flavour::Kimi => !disabled,
             Flavour::Ollama => scripted || effort.is_some_and(|e| e != "none"),
-            Flavour::OpenAi | Flavour::GeminiOpenai | Flavour::Gemini | Flavour::Vertex | Flavour::Xai => scripted,
+            Flavour::OpenAi
+            | Flavour::GeminiOpenai
+            | Flavour::Gemini
+            | Flavour::Vertex
+            | Flavour::Xai
+            | Flavour::Azure => scripted,
         }
     }
 
@@ -165,7 +174,7 @@ impl Flavour {
                     "completion_tokens_details": { "reasoning_tokens": u.reasoning },
                 })
             }
-            Flavour::OpenAi | Flavour::Gemini | Flavour::Vertex => super::openai::openai_usage(u),
+            Flavour::OpenAi | Flavour::Gemini | Flavour::Vertex | Flavour::Azure => super::openai::openai_usage(u),
         }
     }
 
@@ -188,6 +197,7 @@ impl Flavour {
             }
             Flavour::Ollama => &["qwen3:8b", "gpt-oss:20b"],
             Flavour::Xai => &["grok-4", "grok-3-mini"],
+            Flavour::Azure => super::azure::DEPLOYMENTS,
             Flavour::OpenAi => &["gpt-4o", "gpt-4o-mini", "text-embedding-3-small", "tts-1"],
         };
         let owner = match self {
@@ -259,6 +269,26 @@ impl Flavour {
                     _ => "invalid-argument",
                 };
                 json!({ "code": code.unwrap_or(default), "error": message })
+            }
+            // Azure's own errors carry a code (`401`, `DeploymentNotFound`, `429`); the model's
+            // refusals are OpenAI's. A refused prompt names the policy it broke.
+            Flavour::Azure => {
+                let code = code.or(match status {
+                    401 => Some("401"),
+                    404 => Some("DeploymentNotFound"),
+                    429 => Some("429"),
+                    _ => None,
+                });
+                let mut error = json!({ "code": code, "message": message, "param": null, "type": null });
+                if code == Some("content_filter") {
+                    error["param"] = json!("prompt");
+                    error["status"] = json!(400);
+                    error["innererror"] = json!({
+                        "code": "ResponsibleAIPolicyViolation",
+                        "content_filter_result": super::azure::filter_results(true),
+                    });
+                }
+                json!({ "error": error })
             }
             Flavour::OpenAi | Flavour::DeepSeek => return None,
         })
@@ -365,7 +395,7 @@ impl Flavour {
                     return Err(ApiError::bad_request(format!("Argument not supported on this model: {name}")));
                 }
             }
-            Flavour::OpenAi | Flavour::Glm | Flavour::Ollama | Flavour::Gemini | Flavour::Vertex => {}
+            Flavour::OpenAi | Flavour::Glm | Flavour::Ollama | Flavour::Gemini | Flavour::Vertex | Flavour::Azure => {}
         }
         Ok(())
     }
@@ -427,6 +457,10 @@ mod tests {
         assert_eq!(Flavour::strip("/emulate/gemini/v1beta/models/m:generateContent").0, Flavour::Gemini);
         assert_eq!(Flavour::strip("/v1/chat/completions"), (Flavour::OpenAi, "/v1/chat/completions"));
         assert_eq!(Flavour::strip("/emulate/nobody/x"), (Flavour::OpenAi, "/emulate/nobody/x"));
+        assert_eq!(
+            Flavour::strip("/emulate/azure/openai/v1/chat/completions"),
+            (Flavour::Azure, "/openai/v1/chat/completions")
+        );
     }
 
     #[test]

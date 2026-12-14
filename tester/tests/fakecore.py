@@ -165,6 +165,13 @@ class FakeCore:
                 json=[
                     {"name": "xai", "family": "openai", "managed_api": "openai_compatible", "quirks": {}},
                     {
+                        "name": "azure",
+                        "family": "openai",
+                        "managed_api": "openai_compatible",
+                        "auth": "api_key",
+                        "quirks": {"responses_api": True},
+                    },
+                    {
                         "name": "vertex-express",
                         "family": "gemini",
                         "managed_api": "native",

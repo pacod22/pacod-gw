@@ -566,6 +566,9 @@ async fn probe_once(st: &AdminState, snap: &Snapshot, model: &Model) -> ProbeRes
     if secret.is_none() && scheme != AuthScheme::None {
         return done(false, "the provider has no shared credential".into());
     }
+    if provider.doc.is_azure() {
+        return probe_azure_deployment(st, provider, model, scheme, secret.as_deref(), started).await;
+    }
     // Each family has a cheap, free way to ask about one model.
     let base = provider.doc.base_url.trim_end_matches('/');
     let url = match provider.doc.family {
@@ -638,6 +641,73 @@ async fn probe_once(st: &AdminState, snap: &Snapshot, model: &Model) -> ProbeRes
             ProbeResult { http_status: Some(status.as_u16()), ..result }
         }
         Err(e) => done(false, e.to_string()),
+    }
+}
+
+/// The activation probe of a model on Azure OpenAI. The resource's model list names the models
+/// it could deploy, not its deployments, so the probe sends the deployment a chat completion
+/// without messages. Azure routes a call to its deployment before it reads the body: a name it
+/// does not know answers 404 `DeploymentNotFound`, and a deployment that exists refuses the
+/// empty request with 400 (`OperationNotSupported` where the model does not chat). Nothing is
+/// generated, so the probe is free.
+async fn probe_azure_deployment(
+    st: &AdminState,
+    provider: &crate::snapshot::ProviderRt,
+    model: &Model,
+    scheme: AuthScheme,
+    secret: Option<&crate::snapshot::Secret>,
+    started: Instant,
+) -> ProbeResult {
+    use http_body_util::BodyExt as _;
+    let done = |ok: bool, detail: String, status: Option<u16>| ProbeResult {
+        ok,
+        detail,
+        latency_ms: started.elapsed().as_millis() as u64,
+        http_status: status,
+    };
+    // An empty request: Azure finds the deployment before it reads the body, so a known one
+    // refuses it with 400 and nothing is generated or charged.
+    let (path, body) = match model.kind {
+        crate::model::ModelKind::Embedding => {
+            ("embeddings", serde_json::json!({ "model": model.upstream_id, "input": [] }))
+        }
+        _ => ("chat/completions", serde_json::json!({ "model": model.upstream_id, "messages": [] })),
+    };
+    let built = http::Request::builder()
+        .method("POST")
+        .uri(provider.doc.managed_url(path))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(body.to_string()));
+    let mut req = match built {
+        Ok(r) => r,
+        Err(e) => return done(false, format!("the probe URL is not valid: {e}"), None),
+    };
+    match crate::dataplane::common::auth_header(&st.gw.google, &st.upstream, scheme, secret).await {
+        Ok(Some((name, value))) => {
+            req.headers_mut().insert(name, value);
+        }
+        Ok(None) => {}
+        Err(why) => return done(false, why, None),
+    }
+    let sent = match st.upstream.send(req, Duration::from_secs(15)).await {
+        Ok(sent) => sent,
+        Err(e) => return done(false, e.to_string(), None),
+    };
+    let status = sent.response.status();
+    let answer = http_body_util::Limited::new(sent.response.into_body(), 64 << 10).collect().await;
+    let code = answer
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b.to_bytes()).ok())
+        .and_then(|v| crate::model::ErrorRules::default().code_of(&v));
+    let s = Some(status.as_u16());
+    if status == StatusCode::NOT_FOUND || code.as_deref() == Some("DeploymentNotFound") {
+        done(false, format!("the resource has no deployment named \"{}\" ({status})", model.upstream_id), s)
+    } else if matches!(status.as_u16(), 401 | 403) {
+        done(false, format!("the provider refused the credential ({status})"), s)
+    } else if status.is_success() || status == StatusCode::BAD_REQUEST {
+        done(true, format!("the deployment \"{}\" answered ({status})", model.upstream_id), s)
+    } else {
+        done(false, format!("the provider answered {status}"), s)
     }
 }
 

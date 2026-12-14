@@ -23,6 +23,7 @@
 
 mod anthropic;
 mod audio;
+mod azure;
 mod behavior;
 mod flavour;
 mod gemini;

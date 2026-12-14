@@ -373,11 +373,19 @@ impl Call<'_> {
 pub(crate) struct ApiError {
     pub status: u16,
     pub message: String,
+    /// The provider's business code, where the emulation names one itself (Azure's
+    /// `DeploymentNotFound`); a scripted `code` is used otherwise.
+    pub code: Option<String>,
 }
 
 impl ApiError {
     pub fn new(status: u16, message: impl Into<String>) -> Self {
-        Self { status, message: message.into() }
+        Self { status, message: message.into(), code: None }
+    }
+
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
@@ -454,9 +462,13 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
     let family = match flavour {
         Flavour::OpenAi => Family::of(path, &parts.headers),
         Flavour::Gemini | Flavour::Vertex => Family::Gemini,
-        Flavour::DeepSeek | Flavour::Glm | Flavour::Kimi | Flavour::GeminiOpenai | Flavour::Ollama | Flavour::Xai => {
-            Family::OpenAi
-        }
+        Flavour::DeepSeek
+        | Flavour::Glm
+        | Flavour::Kimi
+        | Flavour::GeminiOpenai
+        | Flavour::Ollama
+        | Flavour::Xai
+        | Flavour::Azure => Family::OpenAi,
     };
     let request_id = behavior.request_id.clone().unwrap_or_else(|| format!("req_{}", Uuid::new_v4().simple()));
     let call = Call { path, query: parts.uri.query().unwrap_or(""), body: &body, behavior: &behavior, seed };
@@ -465,7 +477,11 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         None => route(&shared, family, flavour, &parts.method, &parts.headers, &call),
     };
 
-    let builder = provider_headers(Response::builder(), family, &request_id);
+    let mut builder = provider_headers(Response::builder(), family, &request_id);
+    if flavour == Flavour::Azure {
+        // Azure's API Management sends its own id beside OpenAI's.
+        builder = builder.header("apim-request-id", &request_id);
+    }
     let response = match outcome {
         Ok(Reply::Json(value)) => {
             builder.header(CONTENT_TYPE, family.json_content_type()).body(Body::from(value.to_string()))
@@ -476,15 +492,13 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
             .header(CACHE_CONTROL, "no-cache")
             .body(stream::body(frames, &behavior, shared.shutdown.clone())),
         Err(error) => {
-            let envelope =
-                flavour.error_body(error.status, &error.message, behavior.code.as_deref()).unwrap_or_else(|| {
-                    match family {
-                        Family::OpenAi => openai::error_body(error.status, &error.message),
-                        Family::Anthropic => anthropic::error_body(error.status, &error.message, &request_id),
-                        Family::Gemini => gemini::error_body(error.status, &error.message),
-                        Family::Ollama => ollama::error_body(&error.message),
-                    }
-                });
+            let code = error.code.as_deref().or(behavior.code.as_deref());
+            let envelope = flavour.error_body(error.status, &error.message, code).unwrap_or_else(|| match family {
+                Family::OpenAi => openai::error_body(error.status, &error.message),
+                Family::Anthropic => anthropic::error_body(error.status, &error.message, &request_id),
+                Family::Gemini => gemini::error_body(error.status, &error.message),
+                Family::Ollama => ollama::error_body(&error.message),
+            });
             let mut builder = builder.status(error.status).header(CONTENT_TYPE, family.json_content_type());
             // Only scripted errors carry `retry-after`; the option has no other effect.
             if error_status.is_some()
@@ -527,6 +541,8 @@ fn route(
         }
         // Gemini on Vertex AI.
         Flavour::Vertex => return super::google::vertex(shared, method, headers, call),
+        // Azure OpenAI's v1 API, below `/openai/v1`.
+        Flavour::Azure => return super::azure::route(method, headers, call),
         // An emulated OpenAI-compatible API: matched by the end of the path, below whatever
         // base path the provider has.
         _ => {

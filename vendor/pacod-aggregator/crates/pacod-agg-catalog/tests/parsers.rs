@@ -65,10 +65,17 @@ fn openrouter_gives_prices_per_million_tiers_properties_and_parameters() {
 fn litellm_gives_the_vendors_own_entries_once_with_variants_tiers_and_off_peak_hours() {
     let c = parse(&fixture("litellm-sample.json"), None).unwrap();
     assert_eq!(c.source.kind, SourceKind::Litellm);
-    // Azure's copy of an OpenAI model, the video model and the sample spec are not read; DeepSeek's
-    // two keys for one model are one model.
-    assert!(c.models.iter().all(|m| m.api_id != "gpt-5-mini" || m.vendor.as_deref() == Some("openai")));
-    assert_eq!(c.models.iter().filter(|m| m.api_id == "gpt-5-mini").count(), 1);
+    // Azure OpenAI's copy of an OpenAI model is Azure's, at Azure's price (Global Standard); its
+    // other deployment types and image variants are not read. The video model and the sample spec
+    // are not read either; DeepSeek's two keys for one model are one model.
+    let mini = |vendor: &str| model(&c, vendor, "gpt-5-mini");
+    assert_eq!(mini("openai").vendor.as_deref(), Some("openai"));
+    let azure = mini("azure");
+    let p = azure.price.as_ref().unwrap();
+    assert_eq!((p.rates.input, p.rates.output), (Some(0.25), Some(2.0)));
+    assert_eq!(c.models.iter().filter(|m| m.api_id == "gpt-5-mini").count(), 2);
+    assert!(c.models.iter().all(|m| !m.api_id.contains('/') || m.vendor.as_deref() != Some("azure")));
+    assert!(c.vendors.iter().any(|v| v.id == "azure"));
     assert!(c.models.iter().all(|m| !m.api_id.contains("sora")));
     assert_eq!(c.models.iter().filter(|m| m.api_id == "deepseek-chat").count(), 1);
 

@@ -24,6 +24,10 @@ export TYPESAFE_API_KEY="${TYPESAFE_API_KEY:-$(read_key TYPESAFE_API_KEY)}"
 export VERTEX_PROJECT="${VERTEX_PROJECT:-$(read_key VERTEX_PROJECT)}"
 export VERTEX_LOCATION="${VERTEX_LOCATION:-$(read_key VERTEX_LOCATION)}"
 export VERTEX_CREDENTIALS_FILE="${VERTEX_CREDENTIALS_FILE:-$(read_key VERTEX_CREDENTIALS_FILE)}"
+# Azure OpenAI: the resource's address, one of its keys and the name of a chat deployment.
+export AZURE_OPENAI_ENDPOINT="${AZURE_OPENAI_ENDPOINT:-$(read_key AZURE_OPENAI_ENDPOINT)}"
+export AZURE_OPENAI_API_KEY="${AZURE_OPENAI_API_KEY:-$(read_key AZURE_OPENAI_API_KEY)}"
+export AZURE_OPENAI_DEPLOYMENT="${AZURE_OPENAI_DEPLOYMENT:-$(read_key AZURE_OPENAI_DEPLOYMENT)}"
 
 cargo run -q -p pacod-gw-testkit --bin gw-smoke -- --events live
 
