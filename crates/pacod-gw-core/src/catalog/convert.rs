@@ -54,6 +54,66 @@ pub fn candidate(model_id: &str, p: &cat::Price, source: &str, fallback_url: &st
     }
 }
 
+/// A catalogue candidate at a provider's price factor (`Provider::price_factor`): every rate,
+/// the variants' and the long-context tiers' too, times the factor, rounded as amounts in the
+/// reporting currency are. The same list price and factor give the same figures every time, so a
+/// sync that finds the source unchanged writes nothing. The evidence says how the figures came
+/// about.
+pub fn scaled(mut c: PriceCandidate, factor: f64) -> PriceCandidate {
+    let scale = |r: &mut CandidateRates| {
+        // Every field by name: a rate added later fails to compile here until it is scaled too.
+        let CandidateRates {
+            input,
+            output,
+            cache_read,
+            cache_write_5m,
+            cache_write_1h,
+            reasoning,
+            per_character,
+            per_request,
+            per_server_tool_call,
+            input_audio,
+            output_audio,
+            input_image,
+            output_image,
+            per_image,
+            per_audio_second,
+            per_search_unit,
+        } = r;
+        for v in [
+            input,
+            output,
+            cache_read,
+            cache_write_5m,
+            cache_write_1h,
+            reasoning,
+            per_character,
+            per_request,
+            per_server_tool_call,
+            input_audio,
+            output_audio,
+            input_image,
+            output_image,
+            per_image,
+            per_audio_second,
+            per_search_unit,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *v = ((*v * factor) * 1e12).round() / 1e12;
+        }
+    };
+    scale(&mut c.rates);
+    c.variants.values_mut().for_each(scale);
+    for t in &mut c.tiers {
+        scale(&mut t.rates);
+        t.variants.values_mut().for_each(scale);
+    }
+    c.evidence_text = format!("{} (list price × {factor}, the provider's price factor)", c.evidence_text);
+    c
+}
+
 /// What the entry states about a model, by the field names `model_fact` and
 /// `write_model_fields` take. Unknown values are left out.
 pub fn facts(m: &cat::Model) -> Vec<(&'static str, Value)> {
@@ -224,6 +284,23 @@ mod tests {
                        "checked_at": "2026-11-01T00:00:00Z" }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_price_factor_scales_every_rate_and_only_rates() {
+        let e = entry();
+        let c = candidate("mod_1", e.price.as_ref().unwrap(), "feed", "https://example.com/catalog");
+        let s = scaled(c.clone(), 0.85);
+        assert_eq!((s.rates.input, s.rates.output, s.variants["batch"].input), (Some(1.7), Some(8.5), Some(0.85)));
+        assert_eq!((s.tiers[0].above_input_tokens, s.tiers[0].rates.input), (200_000, Some(3.4)));
+        assert_eq!((s.currency.as_str(), &s.windows), (c.currency.as_str(), &c.windows));
+        assert!(s.evidence_text.ends_with("(list price × 0.85, the provider's price factor)"), "{}", s.evidence_text);
+        // Figures that are not exact in binary come out the same each time, and as written.
+        let mut odd = c.clone();
+        (odd.rates.input, odd.rates.output, odd.rates.cache_read) = (Some(0.3), Some(1.1), Some(0.03));
+        let (a, b) = (scaled(odd.clone(), 0.85), scaled(odd, 0.85));
+        assert_eq!(a, b);
+        assert_eq!((a.rates.input, a.rates.output, a.rates.cache_read), (Some(0.255), Some(0.935), Some(0.0255)));
     }
 
     #[test]

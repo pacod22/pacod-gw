@@ -295,7 +295,17 @@ pub struct Provider {
     /// its models out of the model-data sync. Unset: the vendor of the preset at its address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_vendor: Option<String>,
+    /// Multiplies the list prices that the model-data sync, the models file and catalogue
+    /// uploads give this provider's models, as its contract has them: 0.85 for 15% off, 1.1 for
+    /// an Azure Data Zone deployment. Prices entered by hand, pinned prices and `/prices/import`
+    /// are left as they are. Unset: the list prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.01, max = 10))]
+    pub price_factor: Option<f64>,
 }
+
+/// The price factors a provider takes (`Provider::price_factor`).
+pub const PRICE_FACTORS: std::ops::RangeInclusive<f64> = 0.01..=10.0;
 
 fn default_timeout() -> u32 {
     180
@@ -1001,6 +1011,7 @@ mod tests {
             platform: Platform::Direct,
             status: Status::Active,
             catalog_vendor: None,
+            price_factor: None,
         }
     }
 

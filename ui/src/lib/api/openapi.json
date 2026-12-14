@@ -21892,6 +21892,16 @@
               "null"
             ],
             "description": "The vendor whose entries of a model catalogue are this provider's models, where its\naddress does not say (a custom endpoint): `openai`, `anthropic`, `google`, … `none` keeps\nits models out of the model-data sync. Unset: the vendor of the preset at its address."
+          },
+          "price_factor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Multiplies the list prices that the model-data sync, the models file and catalogue\nuploads give this provider's models, as its contract has them: 0.85 for 15% off, 1.1 for\nan Azure Data Zone deployment. Prices entered by hand, pinned prices and `/prices/import`\nare left as they are. Unset: the list prices.",
+            "minimum": 0.01,
+            "maximum": 10
           }
         },
         "required": [
@@ -22355,6 +22365,16 @@
               "null"
             ],
             "description": "The vendor whose entries of a model catalogue are this provider's models, where its\naddress does not say (a custom endpoint): `openai`, `anthropic`, `google`, … `none` keeps\nits models out of the model-data sync. Unset: the vendor of the preset at its address."
+          },
+          "price_factor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Multiplies the list prices that the model-data sync, the models file and catalogue\nuploads give this provider's models, as its contract has them: 0.85 for 15% off, 1.1 for\nan Azure Data Zone deployment. Prices entered by hand, pinned prices and `/prices/import`\nare left as they are. Unset: the list prices.",
+            "minimum": 0.01,
+            "maximum": 10
           }
         },
         "required": [

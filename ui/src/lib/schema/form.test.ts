@@ -108,8 +108,11 @@ describe('buildFields on the schemas of the management API', () => {
 			['holidays', 'text'],
 			['platform', 'enum'],
 			['status', 'enum'],
-			['catalog_vendor', 'text']
+			['catalog_vendor', 'text'],
+			['price_factor', 'number']
 		]);
+		// A decimal with its bounds, which the form enforces.
+		expect(byPath(fields, 'price_factor')).toMatchObject({ integer: false, min: 0.01, max: 10 });
 
 		const name = byPath(fields, 'name');
 		expect(name.required).toBe(true);
@@ -610,7 +613,8 @@ describe('readForm', () => {
 			default_timeout_seconds: 90,
 			holidays: null,
 			status: 'active',
-			catalog_vendor: null
+			catalog_vendor: null,
+			price_factor: null
 		});
 		// A nested object is always sent; its boxes were not ticked.
 		expect(quirks).toMatchObject({ stream_usage: false, cache_control: false, drop_fields: [] });

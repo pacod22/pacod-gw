@@ -71,6 +71,29 @@ async fn an_import_applies_prices_and_leaves_a_pinned_one_alone() {
     assert_eq!(v["counts"], json!({ "pinned": 1 }), "{v}");
 }
 
+/// An import names the prices as they are: a provider's price factor is for list prices.
+#[tokio::test]
+async fn an_import_is_not_scaled_by_the_providers_price_factor() {
+    let (gw, _mock, _sink, fx) = setup().await;
+    let (_, mut provider) = gw.api("GET", &format!("/providers/{}", fx.provider), None).await;
+    provider["price_factor"] = json!(0.5);
+    assert_eq!(gw.api("PUT", &format!("/providers/{}", fx.provider), Some(provider)).await.0, 200);
+    let m = gw.draft_model(&fx.provider, "openai/contract", "contract", json!({})).await;
+    let (st, v) = gw
+        .api(
+            "POST",
+            "/prices/import",
+            Some(
+                json!({ "currency": "USD", "prices": [{ "model": "openai/contract", "input": 2.0, "output": 10.0 }] }),
+            ),
+        )
+        .await;
+    assert_eq!((st, v["counts"].clone()), (200, json!({ "applied": 1 })), "{v}");
+    let (_, prices) = gw.api("GET", &format!("/models/{m}/prices"), None).await;
+    let active = prices.as_array().unwrap().iter().find(|p| p["status"] == "active").unwrap();
+    assert_eq!((active["input"].as_f64(), active["output"].as_f64()), (Some(2.0), Some(10.0)), "{prices}");
+}
+
 #[tokio::test]
 async fn the_internal_token_opens_the_job_api_and_nothing_else() {
     let (gw, _mock, _sink, _fx) = setup().await;

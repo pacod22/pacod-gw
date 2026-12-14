@@ -2691,6 +2691,7 @@ mod tests {
             platform: Default::default(),
             status: Default::default(),
             catalog_vendor: None,
+            price_factor: None,
         };
         assert_eq!(Wire::of(&provider(Family::Gemini, ManagedApi::OpenaiCompatible)), Wire::OpenAi);
         assert_eq!(Wire::of(&provider(Family::Gemini, ManagedApi::Native)), Wire::Gemini);

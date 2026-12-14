@@ -164,7 +164,7 @@ Plus the P1 security constraints (SEC-01…07, 09…11), which are design rules 
 | QTA-07 | Soft limits and alerts | 50/80/100 % alerts, temporary budget increases, soft queue by priority class | TS | P2 | = D§10, §15 · + M: LiteLLM |
 | QTA-08 | Reconciliation | Ledger is the source of truth; hourly counter reconciliation; monthly reconciliation against provider usage and invoices | EN | P2 | = D§10 · + A§4.9 |
 | QTA-09 | Explicit edge semantics | `max_budget: 0` means zero allowance; budgets apply to each fallback target; defined reservation strategy for reasoning tokens | EN | P1 | + M: LiteLLM · A§4.8 |
-| QTA-10 | Contract prices | Tenant × resource negotiated price overrides applied at settlement; list price fallback | DF | P2 | = D§7.5 |
+| QTA-10 | Contract prices | Tenant × resource negotiated price overrides applied at settlement; list price fallback. A discount on all of a provider's list prices is its `price_factor`, applied when the price is set | DF | P2 | = D§7.5 |
 
 ## 10. Content control and guardrails (GRD)
 
