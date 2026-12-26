@@ -659,6 +659,43 @@ fn micros(t: jiff::Timestamp) -> jiff::Timestamp {
     jiff::Timestamp::from_nanosecond(n - n.rem_euclid(1_000)).unwrap()
 }
 
+/// A model with the capability preset of GPT-6.2 Sol and GPT-6.3 Astra (function tools on the
+/// Responses API only) at the provider `provider`, priced, active and granted.
+async fn responses_only_model(w: &World, provider: &str, model: &str, upstream: &str) {
+    let (_, providers) = w.gw.api("GET", "/providers", None).await;
+    let provider = providers["items"].as_array().unwrap().iter().find(|p| p["name"] == provider).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let id =
+        w.gw.draft_model(&provider, model, upstream, json!({ "capability_preset": "openai-responses-tools" })).await;
+    let rates = json!({ "currency": "USD", "input": 2.0, "output": 10.0, "cache_read": 0.1 });
+    let (st, v) = w.gw.api("PUT", &format!("/models/{id}/price"), Some(rates)).await;
+    assert_eq!(st, 201, "{v}");
+    w.gw.activate(&id).await;
+    w.gw.create(&format!("/orgs/{}/grants", w.fx.org), json!({ "model_id": id })).await;
+}
+
+async fn chat(w: &World, body: Value) -> Reply {
+    let r = w.gw.http.post(format!("{}/v1/chat/completions", w.gw.data)).bearer_auth(&w.fx.key).json(&body).send();
+    let r = r.await.unwrap();
+    Reply { status: r.status().as_u16(), text: r.text().await.unwrap() }
+}
+
+/// The chunks of a streamed chat completion, which ends with `[DONE]`.
+fn chat_chunks(r: &Reply) -> Vec<Value> {
+    assert!(r.text.trim_end().ends_with("data: [DONE]"), "{}", r.text);
+    let chunks: Vec<Value> = r
+        .text
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .filter(|d| *d != "[DONE]")
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    assert!(chunks.iter().all(|c| c["object"] == "chat.completion.chunk"), "{}", r.text);
+    chunks
+}
+
 /// GPT-6.2 Sol and GPT-6.3 Astra take function tools only on the Responses API. At a provider
 /// that serves it, a call of any dialect that offers them function tools goes there, translated:
 /// whole and streamed, a tool loop's second turn included. A call without tools keeps chat
@@ -667,27 +704,8 @@ fn micros(t: jiff::Timestamp) -> jiff::Timestamp {
 #[tokio::test]
 async fn function_tools_for_a_responses_only_model_go_to_the_responses_api() {
     let w = setup().await;
-    let (_, providers) = w.gw.api("GET", "/providers", None).await;
-    let provider = |name: &str| {
-        providers["items"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let rates = json!({ "currency": "USD", "input": 2.0, "output": 10.0, "cache_read": 0.1 });
-    for (provider_name, model) in [("openai", "openai/sol"), ("compat", "compat/sol")] {
-        let id =
-            w.gw.draft_model(
-                &provider(provider_name),
-                model,
-                "gpt-6.2-sol",
-                json!({ "capability_preset": "openai-responses-tools" }),
-            )
-            .await;
-        let (st, v) = w.gw.api("PUT", &format!("/models/{id}/price"), Some(rates.clone())).await;
-        assert_eq!(st, 201, "{v}");
-        w.gw.activate(&id).await;
-        w.gw.create(&format!("/orgs/{}/grants", w.fx.org), json!({ "model_id": id })).await;
+    for (provider, model) in [("openai", "openai/sol"), ("compat", "compat/sol")] {
+        responses_only_model(&w, provider, model, "gpt-6.2-sol").await;
     }
     let refused = |r: &Reply| {
         assert_eq!(r.status, 400, "{}", r.text);
@@ -766,15 +784,7 @@ async fn function_tools_for_a_responses_only_model_go_to_the_responses_api() {
     .await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(w.sent("/v1/responses")[3]["stream"], true);
-    let chunks: Vec<Value> = r
-        .text
-        .lines()
-        .filter_map(|l| l.strip_prefix("data: "))
-        .filter(|d| *d != "[DONE]")
-        .map(|d| serde_json::from_str(d).unwrap())
-        .collect();
-    assert!(r.text.trim_end().ends_with("data: [DONE]"), "{}", r.text);
-    assert!(chunks.iter().all(|c| c["object"] == "chat.completion.chunk"), "{}", r.text);
+    let chunks = chat_chunks(&r);
     let named = chunks.iter().find_map(|c| c["choices"][0]["delta"]["tool_calls"][0]["function"]["name"].as_str());
     assert_eq!(named, Some("weather"), "{}", r.text);
     assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"] == "tool_calls"), "{}", r.text);
@@ -814,4 +824,110 @@ async fn function_tools_for_a_responses_only_model_go_to_the_responses_api() {
     );
     assert_eq!(w.sent("/v1/chat/completions").len(), 1, "nothing refused reached the provider");
     assert_eq!(w.sent("/v1/responses").len(), 5, "nothing refused reached the provider");
+}
+
+/// A streamed tool turn of GPT-6.2 Sol or GPT-6.3 Astra, sent to the Responses API, gives the
+/// chat caller the turn's reasoning as it streams and then as one signed block. Sent back in the
+/// next turn, the block is the reasoning item OpenAI wrote, right before the call it led to;
+/// without it, there is none. Recorded on OpenAI 2026-12-27 (both models, effort default and
+/// high): with the item, the next turn's input grows by about the reasoning it holds, and the
+/// model reasons no further; without it, the model reasons again.
+#[tokio::test]
+async fn a_streamed_tool_turn_of_sol_and_astra_hands_its_reasoning_to_the_next() {
+    let w = setup().await;
+    let tools = json!([{ "type": "function", "function": { "name": "weather", "parameters": { "type": "object", "properties": {} } } }]);
+    let user = json!({ "role": "user", "content": "Bern?" });
+    for (model, upstream, effort) in
+        [("openai/sol", "gpt-6.2-sol", None), ("openai/astra", "gpt-6.3-astra", Some("high"))]
+    {
+        responses_only_model(&w, "openai", model, upstream).await;
+        let mut body = json!({ "model": model, "messages": [user], "tools": tools, "stream": true,
+                               "stream_options": { "include_usage": true } });
+        if let Some(effort) = effort {
+            body["reasoning_effort"] = json!(effort);
+        }
+
+        // The first turn reasons, then calls the tool.
+        script(&w.mock, &["thinking,tool=weather,reasoning=52"]);
+        let r = chat(&w, body.clone()).await;
+        assert_eq!(r.status, 200, "{model}: {}", r.text);
+        let chunks = chat_chunks(&r);
+        let delta = |c: &Value| c["choices"][0]["delta"].clone();
+        let thought: String =
+            chunks.iter().filter_map(|c| delta(c)["reasoning_content"].as_str().map(str::to_owned)).collect();
+        assert!(!thought.is_empty(), "{model}: the reasoning streams: {}", r.text);
+        let blocks: Vec<Value> = chunks
+            .iter()
+            .filter_map(|c| delta(c)["provider_specific_fields"]["thinking_blocks"].as_array().cloned())
+            .flatten()
+            .collect();
+        assert_eq!(blocks.len(), 1, "{model}: {}", r.text);
+        assert_eq!(
+            (blocks[0]["type"].as_str(), blocks[0]["thinking"].as_str()),
+            (Some("thinking"), Some(thought.as_str()))
+        );
+        let signature = blocks[0]["signature"].as_str().unwrap();
+        let encrypted = signature.strip_prefix("gw1.openai.").unwrap_or_else(|| panic!("{model}: {signature}"));
+        assert!(!encrypted.is_empty());
+        let call_id = chunks.iter().find_map(|c| delta(c)["tool_calls"][0]["id"].as_str().map(str::to_owned)).unwrap();
+        let named =
+            chunks.iter().find_map(|c| delta(c)["tool_calls"][0]["function"]["name"].as_str().map(str::to_owned));
+        assert_eq!(named.as_deref(), Some("weather"), "{model}: {}", r.text);
+        let arguments: String = chunks
+            .iter()
+            .filter_map(|c| delta(c)["tool_calls"][0]["function"]["arguments"].as_str().map(str::to_owned))
+            .collect();
+        assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"] == "tool_calls"), "{model}: {}", r.text);
+        let usage = chunks.iter().find(|c| c["usage"].is_object()).map(|c| c["usage"].clone()).unwrap();
+        assert_eq!(usage["completion_tokens_details"]["reasoning_tokens"], 52, "{model}: {usage}");
+
+        // It went to the Responses API, streamed, keeping nothing, with the reasoning asked for
+        // encrypted, and the caller's effort.
+        let sent = w.sent("/v1/responses").pop().unwrap();
+        assert_eq!((sent["model"].as_str(), sent["stream"].as_bool()), (Some(upstream), Some(true)), "{sent}");
+        assert_eq!((sent["store"].as_bool(), &sent["include"]), (Some(false), &json!(["reasoning.encrypted_content"])));
+        assert_eq!(sent["reasoning"]["effort"].as_str(), effort, "{sent}");
+
+        // The second turn, streamed, with the tool's result: once with the block, once without.
+        let call =
+            json!({ "id": call_id, "type": "function", "function": { "name": "weather", "arguments": arguments } });
+        let result = json!({ "role": "tool", "tool_call_id": call_id, "content": "Sunny" });
+        let with = json!({ "role": "assistant", "content": null, "tool_calls": [call],
+                           "provider_specific_fields": { "thinking_blocks": blocks } });
+        let without = json!({ "role": "assistant", "content": null, "tool_calls": [call] });
+        for (assistant, replayed) in [(with, true), (without, false)] {
+            let mut next = body.clone();
+            next["messages"] = json!([user, assistant, result]);
+            let r = chat(&w, next).await;
+            assert_eq!(r.status, 200, "{model}: {}", r.text);
+            let chunks = chat_chunks(&r);
+            let text: String = chunks.iter().filter_map(|c| delta(c)["content"].as_str().map(str::to_owned)).collect();
+            assert!(!text.is_empty(), "{model}: {}", r.text);
+            assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"] == "stop"), "{model}: {}", r.text);
+
+            let sent = w.sent("/v1/responses").pop().unwrap();
+            let input = sent["input"].as_array().unwrap().clone();
+            assert!(input.iter().all(|i| i.get("id").is_none()), "{model}: nothing referred to by id: {input:?}");
+            let at = |kind: &str| input.iter().position(|i| i["type"] == kind);
+            let fc = at("function_call").unwrap_or_else(|| panic!("{model}: {input:?}"));
+            assert_eq!(
+                input[fc],
+                json!({ "type": "function_call", "call_id": call_id, "name": "weather", "arguments": arguments })
+            );
+            let output = at("function_call_output").unwrap();
+            assert_eq!(input[output], json!({ "type": "function_call_output", "call_id": call_id, "output": "Sunny" }));
+            if replayed {
+                let rs = at("reasoning").unwrap_or_else(|| panic!("{model}: the reasoning went back: {input:?}"));
+                assert_eq!(rs + 1, fc, "{model}: the reasoning comes right before the call it led to: {input:?}");
+                assert_eq!(
+                    input[rs],
+                    json!({ "type": "reasoning", "summary": [{ "type": "summary_text", "text": thought }],
+                            "encrypted_content": encrypted })
+                );
+            } else {
+                assert!(at("reasoning").is_none(), "{model}: no reasoning without the block: {input:?}");
+            }
+        }
+    }
+    assert!(w.sent("/v1/chat/completions").is_empty(), "nothing went to chat completions");
 }
