@@ -3,9 +3,12 @@
 //! Client half: `parse_request`, `write_response`, `client_stream`. A Responses caller is
 //! served by a model at Anthropic, Gemini or a chat-completions endpoint through these.
 //!
-//! Provider half: `read_response`, `provider_stream`. They read what a provider that serves the
-//! Responses API answered a caller of the same API, for the response cache. The gateway never
-//! translates another dialect's caller to `/responses`.
+//! Provider half: `build_request`, `read_response`, `provider_stream`. The readers read what a
+//! provider that serves the Responses API answered: a caller of the same API (for the response
+//! cache), or a caller of another dialect translated there. The gateway translates another
+//! dialect's caller to `/responses` only for a model that takes function tools on no other API
+//! (capability `tools_responses_only`, GPT-6.2 Sol and GPT-6.3 Astra), and only when the request
+//! offers it function tools.
 //!
 //! What reaches these halves is stateless: `store`, `previous_response_id`, `conversation`,
 //! `background`, a stored `prompt` and item references are refused ([`stateful`]), and a
@@ -23,12 +26,14 @@ use serde_json::{Map, Value, json};
 
 use crate::assemble::Assembler;
 use crate::canonical::{
-    Block, BlockStart, Delta, Event, Finish, Message, Profile, Request, Response, ResponseFormat, Role,
-    SIGNATURE_PREFIX, Stamp, Tool, ToolChoice, sign, signed_by,
+    Block, BlockStart, Delta, Event, Finish, Message, Notes, Profile, ReasoningParam, ReasoningStyle, Request,
+    Response, ResponseFormat, Role, SIGNATURE_PREFIX, Stamp, Tool, ToolChoice, sign, signed_by,
 };
 use crate::error::DialectError;
 use crate::sse::write_event;
-use crate::util::{arguments_text, image_from_url, object, str_of, take_bool, take_f64, take_string, take_u64};
+use crate::util::{
+    arguments_text, image_from_url, image_url, joined_text, object, str_of, take_bool, take_f64, take_string, take_u64,
+};
 use crate::{ClientStream, ProviderStream};
 
 /// The family name of blocks and signatures that only the Responses API understands.
@@ -740,6 +745,339 @@ pub fn client_stream(stamp: Stamp) -> Box<dyn ClientStream> {
     Box::new(Writer { stamp, sequence: 0, items: 0, open: BTreeMap::new(), whole: Assembler::new() })
 }
 
+// --- provider half: writing a request ------------------------------------------------------------
+
+/// Members the gateway writes from the conversation, the template and the caller's parameters:
+/// never set by `provider_options`, and never taken from a caller's extra members.
+const GOVERNED: &[&str] = &[
+    "model",
+    "input",
+    "instructions",
+    "tools",
+    "tool_choice",
+    "text",
+    "stream",
+    "store",
+    "include",
+    "max_output_tokens",
+    "temperature",
+    "top_p",
+    "reasoning",
+    "previous_response_id",
+    "conversation",
+    "background",
+    "prompt",
+];
+
+/// The caller's extra members the Responses API takes as they are. Chat completions' others
+/// (`seed`, `n`, `logprobs`, `logit_bias`) have no place here and are left out.
+const EXTRA: &[&str] = &["parallel_tool_calls", "metadata", "service_tier", "prompt_cache_key", "max_tool_calls"];
+
+fn note(notes: &mut Notes, name: &str) {
+    if !notes.dropped.iter().any(|d| d == name) {
+        notes.dropped.push(name.to_owned());
+    }
+}
+
+/// A document as an input part, for a model that takes documents.
+fn file_out(body: &Map<String, Value>, profile: &Profile) -> Result<Value, DialectError> {
+    if !profile.documents {
+        return Err(DialectError::unsupported("this model does not take documents"));
+    }
+    let source = body.get("source").cloned().unwrap_or(Value::Null);
+    let mut part = Map::new();
+    part.insert("type".into(), json!("input_file"));
+    match str_of(&source, "type") {
+        Some("base64") => {
+            let media_type = str_of(&source, "media_type").unwrap_or("application/pdf");
+            let data = str_of(&source, "data").unwrap_or_default();
+            part.insert("file_data".into(), json!(format!("data:{media_type};base64,{data}")));
+        }
+        Some("url") => drop(part.insert("file_url".into(), source.get("url").cloned().unwrap_or(Value::Null))),
+        Some("file") => drop(part.insert("file_id".into(), source.get("file_id").cloned().unwrap_or(Value::Null))),
+        Some("text") => {
+            return Ok(json!({ "type": "input_text", "text": str_of(&source, "data").unwrap_or_default() }));
+        }
+        _ => return Err(DialectError::unsupported("this document's source cannot be sent to this model")),
+    }
+    if let Some(title) = body.get("title").and_then(Value::as_str) {
+        part.insert("filename".into(), json!(title));
+    }
+    Ok(Value::Object(part))
+}
+
+/// Blocks of a user, system or tool turn as input parts. Calls, reasoning and other families'
+/// blocks have no place among them.
+fn parts_out(blocks: &[&Block], profile: &Profile, notes: &mut Notes) -> Result<Vec<Value>, DialectError> {
+    let mut parts = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        if b.cache().is_some() {
+            note(notes, "cache_control");
+        }
+        match b {
+            Block::Text { text, .. } => parts.push(json!({ "type": "input_text", "text": text })),
+            Block::Image { source, .. } => {
+                parts.push(json!({ "type": "input_image", "image_url": image_url(source), "detail": "auto" }));
+            }
+            Block::Document { body, .. } => parts.push(file_out(body, profile)?),
+            Block::ToolCall { .. } | Block::ToolResult { .. } | Block::Reasoning { .. } | Block::Provider { .. } => {}
+        }
+    }
+    Ok(parts)
+}
+
+/// A message's content: a string when it is one plain text, parts otherwise.
+fn content_out(blocks: &[&Block], profile: &Profile, notes: &mut Notes) -> Result<Value, DialectError> {
+    if let [Block::Text { text, cache, .. }] = blocks {
+        if cache.is_some() {
+            note(notes, "cache_control");
+        }
+        return Ok(json!(text));
+    }
+    Ok(Value::Array(parts_out(blocks, profile, notes)?))
+}
+
+/// The conversation as input items. Nothing carries an id: the provider keeps nothing
+/// (`store: false`), and an item is given as it was, not referred to.
+fn input_out(req: &Request, profile: &Profile, notes: &mut Notes) -> Result<Vec<Value>, DialectError> {
+    let mut items = Vec::with_capacity(req.messages.len() + 1);
+    for m in &req.messages {
+        match m.role {
+            Role::User | Role::Tool => {
+                // A tool result is an item of its own, before whatever else the turn says.
+                for b in &m.content {
+                    if let Block::ToolResult { tool_call_id, content, cache, .. } = b {
+                        if cache.is_some() {
+                            note(notes, "cache_control");
+                        }
+                        let output = if content.iter().all(|c| matches!(c, Block::Text { .. })) {
+                            json!(joined_text(content, "\n"))
+                        } else {
+                            let blocks: Vec<&Block> = content.iter().collect();
+                            Value::Array(parts_out(&blocks, profile, notes)?)
+                        };
+                        items
+                            .push(json!({ "type": "function_call_output", "call_id": tool_call_id, "output": output }));
+                    }
+                }
+                let rest: Vec<&Block> = m.content.iter().filter(|b| !matches!(b, Block::ToolResult { .. })).collect();
+                if !rest.is_empty() {
+                    items.push(
+                        json!({ "type": "message", "role": "user", "content": content_out(&rest, profile, notes)? }),
+                    );
+                }
+            }
+            Role::Assistant => {
+                // A turn is a run of items in the order the model wrote them.
+                let mut text = String::new();
+                let flush = |text: &mut String, items: &mut Vec<Value>| {
+                    if !text.is_empty() {
+                        items.push(json!({ "type": "message", "role": "assistant", "content": std::mem::take(text) }));
+                    }
+                };
+                for b in &m.content {
+                    match b {
+                        Block::Text { text: t, .. } => text.push_str(t),
+                        Block::ToolCall { id, name, arguments, .. } => {
+                            flush(&mut text, &mut items);
+                            let arguments = if arguments.is_empty() { "{}" } else { arguments.as_str() };
+                            items.push(
+                                json!({ "type": "function_call", "call_id": id, "name": name, "arguments": arguments }),
+                            );
+                        }
+                        // OpenAI's own reasoning goes back as OpenAI wrote it; another family's
+                        // cannot be replayed here.
+                        Block::Reasoning { text: summary, signature: Some(sig), redacted: None } => {
+                            if let Some(encrypted) = signed_by(sig, OPENAI) {
+                                flush(&mut text, &mut items);
+                                let summary: Vec<Value> = if summary.is_empty() {
+                                    Vec::new()
+                                } else {
+                                    vec![json!({ "type": "summary_text", "text": summary })]
+                                };
+                                items.push(
+                                    json!({ "type": "reasoning", "summary": summary, "encrypted_content": encrypted }),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                flush(&mut text, &mut items);
+            }
+        }
+    }
+    Ok(items)
+}
+
+fn lowest_effort(profile: &Profile) -> Option<&String> {
+    profile.reasoning_efforts.iter().find(|e| e.as_str() != "none")
+}
+
+/// `reasoning`: the effort, and a summary where one was asked for. Reasoning next to function
+/// tools is what the Responses API offers, so no effort is lowered for them.
+fn reasoning_out(req: &Request, profile: &Profile, body: &mut Map<String, Value>, notes: &mut Notes) {
+    let mut reasoning = Map::new();
+    if let Some(effort) = req.params.reasoning.effort.as_deref() {
+        match profile.reasoning_param {
+            ReasoningParam::ReasoningEffort => {
+                if effort != "none" || profile.reasoning_efforts.iter().any(|e| e == "none") {
+                    reasoning.insert("effort".into(), json!(effort));
+                } else if let Some(low) = lowest_effort(profile).filter(|_| profile.reasoning != ReasoningStyle::None) {
+                    notes
+                        .adjusted
+                        .push(format!("reasoning cannot be switched off on this model; the effort {low} was used"));
+                    reasoning.insert("effort".into(), json!(low));
+                }
+            }
+            ReasoningParam::ThinkingToggle | ReasoningParam::None => note(notes, "reasoning.effort"),
+        }
+    }
+    if req.params.reasoning.summary == Some(true) && profile.reasoning != ReasoningStyle::None {
+        reasoning.insert("summary".into(), json!("auto"));
+    }
+    if !reasoning.is_empty() {
+        body.insert("reasoning".into(), Value::Object(reasoning));
+    }
+}
+
+/// Provider half: writes a Responses request for a provider that serves the API, for a caller of
+/// another dialect. Stateless: `store: false`, nothing referred to by id, and the reasoning asked
+/// for encrypted so that the next turn can give it back.
+pub fn build_request(request: &Request, profile: &Profile, notes: &mut Notes) -> Result<Value, DialectError> {
+    let mut body = Map::new();
+    body.insert("model".into(), json!(profile.upstream_model));
+    if !request.system.is_empty() {
+        let blocks: Vec<&Block> = request.system.iter().collect();
+        if blocks.iter().all(|b| matches!(b, Block::Text { .. })) {
+            if blocks.iter().any(|b| b.cache().is_some()) {
+                note(notes, "cache_control");
+            }
+            body.insert("instructions".into(), json!(joined_text(&request.system, "\n\n")));
+        }
+    }
+    let mut input = input_out(request, profile, notes)?;
+    // A system turn with more than text is the first item, as a developer message.
+    if request.system.iter().any(|b| !matches!(b, Block::Text { .. })) {
+        let blocks: Vec<&Block> = request.system.iter().collect();
+        let content = Value::Array(parts_out(&blocks, profile, notes)?);
+        input.insert(0, json!({ "type": "message", "role": "developer", "content": content }));
+    }
+    body.insert("input".into(), Value::Array(input));
+
+    if !request.tools.is_empty() {
+        let mut tools = Vec::with_capacity(request.tools.len());
+        for t in &request.tools {
+            match t {
+                Tool::Function { name, description, parameters, strict, cache } => {
+                    if cache.is_some() {
+                        note(notes, "cache_control");
+                    }
+                    let mut f = Map::new();
+                    f.insert("type".into(), json!("function"));
+                    f.insert("name".into(), json!(name));
+                    if let Some(d) = description {
+                        f.insert("description".into(), json!(d));
+                    }
+                    f.insert("parameters".into(), parameters.clone());
+                    // Chat completions' meaning when the caller says nothing: not strict.
+                    f.insert("strict".into(), json!(strict.unwrap_or(false)));
+                    tools.push(Value::Object(f));
+                }
+                Tool::Provider { .. } => {
+                    return Err(DialectError::unsupported("provider-defined tools are not available on this model"));
+                }
+            }
+        }
+        body.insert("tools".into(), Value::Array(tools));
+    }
+    match &request.tool_choice {
+        None => {}
+        Some(ToolChoice::Auto) => drop(body.insert("tool_choice".into(), json!("auto"))),
+        Some(ToolChoice::None) => drop(body.insert("tool_choice".into(), json!("none"))),
+        Some(ToolChoice::Required) => drop(body.insert("tool_choice".into(), json!("required"))),
+        Some(ToolChoice::Tool(name)) => {
+            body.insert("tool_choice".into(), json!({ "type": "function", "name": name }));
+        }
+    }
+    match &request.response_format {
+        None => {}
+        Some(ResponseFormat::Text) => drop(body.insert("text".into(), json!({ "format": { "type": "text" } }))),
+        Some(ResponseFormat::JsonObject) => {
+            drop(body.insert("text".into(), json!({ "format": { "type": "json_object" } })));
+        }
+        Some(ResponseFormat::JsonSchema { name, schema, strict }) => {
+            let mut format = Map::new();
+            format.insert("type".into(), json!("json_schema"));
+            // OpenAI requires a name; a caller of another dialect may have none to give.
+            format.insert("name".into(), json!(name.as_deref().unwrap_or("response")));
+            format.insert("schema".into(), schema.clone());
+            if let Some(s) = strict {
+                format.insert("strict".into(), json!(s));
+            }
+            body.insert("text".into(), json!({ "format": Value::Object(format) }));
+        }
+    }
+    if !request.stop.is_empty() {
+        note(notes, "stop");
+    }
+    if request.stream {
+        // The Responses API reports the usage at the end of every stream.
+        body.insert("stream".into(), json!(true));
+    }
+    body.insert("store".into(), json!(false));
+    if profile.reasoning != ReasoningStyle::None {
+        body.insert("include".into(), json!(["reasoning.encrypted_content"]));
+    }
+
+    let p = &request.params;
+    if let Some(v) = p.max_output_tokens {
+        body.insert("max_output_tokens".into(), json!(v));
+    }
+    for (name, value) in [("temperature", p.temperature), ("top_p", p.top_p)] {
+        if let Some(v) = value {
+            body.insert(name.into(), json!(v));
+        }
+    }
+    for (name, value) in
+        [("top_k", p.top_k), ("frequency_penalty", p.frequency_penalty), ("presence_penalty", p.presence_penalty)]
+    {
+        if value.is_some() {
+            note(notes, name);
+        }
+    }
+    reasoning_out(request, profile, &mut body, notes);
+    if let Some(user) = &request.user {
+        body.insert("safety_identifier".into(), json!(user));
+    }
+
+    for (key, value) in &request.extra {
+        if EXTRA.contains(&key.as_str()) && profile.extra_params.iter().any(|p| p == key) {
+            body.insert(key.clone(), value.clone());
+        } else {
+            note(notes, key);
+        }
+    }
+    // Options for the family, then for this provider by its name in the gateway. The members
+    // the gateway governs stay as it set them.
+    let names = ["openai", profile.provider.as_str()];
+    for (i, name) in names.iter().enumerate() {
+        if name.is_empty() || names[..i].contains(name) {
+            continue;
+        }
+        if let Some(Value::Object(options)) = request.provider_options.get(*name) {
+            for (key, value) in options {
+                if GOVERNED.contains(&key.as_str()) {
+                    note(notes, &format!("provider_options.{name}.{key}"));
+                } else {
+                    body.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    Ok(Value::Object(body))
+}
+
 // --- provider half: reading the provider's answer ------------------------------------------------
 
 /// Usage as the Responses API reports it.
@@ -1334,5 +1672,177 @@ mod tests {
     fn echo_takes_what_a_response_repeats() {
         let echo = echo_of(br#"{"model":"m","input":"hi","instructions":"x","temperature":0.2,"tools":[]}"#).unwrap();
         assert_eq!(echo, json!({ "instructions": "x", "temperature": 0.2, "tools": [] }));
+    }
+
+    /// What the gateway knows of GPT-6.2 Sol at OpenAI.
+    fn sol() -> Profile {
+        Profile {
+            upstream_model: "gpt-6.2-sol".into(),
+            reasoning: crate::canonical::ReasoningStyle::Effort,
+            reasoning_efforts: ["low", "medium", "high", "xhigh"].map(String::from).to_vec(),
+            reasoning_with_tools: false,
+            max_completion_tokens: true,
+            extra_params: ["parallel_tool_calls", "seed", "store"].map(String::from).to_vec(),
+            provider: "openai".into(),
+            ..Default::default()
+        }
+    }
+
+    /// A chat-completions call of a tool loop's second turn: a reasoning block OpenAI wrote and
+    /// one Claude wrote, a call and its result.
+    fn chat_turn() -> Request {
+        crate::openai::parse_request(
+            json!({
+                "model": "openai/sol",
+                "messages": [
+                    { "role": "system", "content": "Be brief." },
+                    { "role": "user", "content": [
+                        { "type": "text", "text": "Weather in Bern?" },
+                        { "type": "image_url", "image_url": { "url": "data:image/png;base64,iVBORw0KGgo=" } },
+                    ] },
+                    { "role": "assistant", "content": "Let me look.",
+                      "tool_calls": [{ "id": "call_1", "type": "function",
+                                       "function": { "name": "weather", "arguments": "{\"city\":\"Bern\"}" } }],
+                      "provider_specific_fields": { "thinking_blocks": [
+                          { "type": "thinking", "thinking": "the weather tool", "signature": "gw1.openai.ENC1" },
+                          { "type": "thinking", "thinking": "Claude's", "signature": "EqQBCkgIBxABGAIiQL" },
+                      ] } },
+                    { "role": "tool", "tool_call_id": "call_1", "content": "Sunny, 21 degrees" },
+                ],
+                "tools": [
+                    { "type": "function", "function": { "name": "weather",
+                      "parameters": { "type": "object", "properties": { "city": { "type": "string" } } } } },
+                    { "type": "function", "function": { "name": "exact", "strict": true,
+                      "parameters": { "type": "object", "properties": {}, "additionalProperties": false } } },
+                ],
+                "tool_choice": { "type": "function", "function": { "name": "weather" } },
+                "response_format": { "type": "json_schema", "json_schema": { "name": "w", "schema": { "type": "object" }, "strict": true } },
+                "stop": ["END"],
+                "max_completion_tokens": 500,
+                "reasoning_effort": "high",
+                "user": "u-1",
+                "parallel_tool_calls": false,
+                "seed": 7,
+                "stream": true,
+            })
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_chat_tool_loop_is_written_as_stateless_responses_items() {
+        let mut notes = Notes::default();
+        let body = build_request(&chat_turn(), &sol(), &mut notes).unwrap();
+        assert_eq!(body["model"], "gpt-6.2-sol");
+        assert_eq!(body["instructions"], "Be brief.");
+        assert_eq!(
+            body["input"],
+            json!([
+                { "type": "message", "role": "user", "content": [
+                    { "type": "input_text", "text": "Weather in Bern?" },
+                    { "type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo=", "detail": "auto" },
+                ] },
+                // OpenAI's reasoning goes back encrypted as OpenAI wrote it; Claude's is left out.
+                { "type": "reasoning", "summary": [{ "type": "summary_text", "text": "the weather tool" }], "encrypted_content": "ENC1" },
+                { "type": "message", "role": "assistant", "content": "Let me look." },
+                { "type": "function_call", "call_id": "call_1", "name": "weather", "arguments": "{\"city\":\"Bern\"}" },
+                { "type": "function_call_output", "call_id": "call_1", "output": "Sunny, 21 degrees" },
+            ])
+        );
+        // Not strict unless the caller says so, as on chat completions.
+        assert_eq!(body["tools"][0]["strict"], false);
+        assert_eq!(body["tools"][1]["strict"], true);
+        assert_eq!(body["tools"][0]["name"], "weather");
+        assert_eq!(body["tool_choice"], json!({ "type": "function", "name": "weather" }));
+        assert_eq!(
+            body["text"],
+            json!({ "format": { "type": "json_schema", "name": "w", "schema": { "type": "object" }, "strict": true } })
+        );
+        assert_eq!((&body["stream"], &body["store"]), (&json!(true), &json!(false)));
+        assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+        assert_eq!(body["max_output_tokens"], 500);
+        // Reasoning next to tools is what this API offers: the effort stays.
+        assert_eq!(body["reasoning"], json!({ "effort": "high" }));
+        assert_eq!(body["safety_identifier"], "u-1");
+        assert_eq!(body["parallel_tool_calls"], false);
+        for absent in ["messages", "stop", "seed", "stream_options", "max_completion_tokens", "reasoning_effort"] {
+            assert!(body.get(absent).is_none(), "{absent}: {body}");
+        }
+        assert_eq!(notes.dropped, vec!["stop".to_owned(), "seed".to_owned()]);
+        assert!(notes.adjusted.is_empty(), "{:?}", notes.adjusted);
+    }
+
+    #[test]
+    fn a_written_request_reads_back_as_the_same_conversation() {
+        let sent = chat_turn();
+        let mut notes = Notes::default();
+        let body = build_request(&sent, &sol(), &mut notes).unwrap();
+        let back = parse_request(body.to_string().as_bytes()).unwrap();
+        assert_eq!(back.system, sent.system);
+        // The same turns, without the reasoning no provider but Claude could read.
+        let mut expected = sent.messages.clone();
+        expected[1]
+            .content
+            .retain(|b| !matches!(b, Block::Reasoning { signature: Some(s), .. } if !s.starts_with("gw1.openai.")));
+        assert_eq!(back.messages, expected);
+        assert_eq!(back.tool_choice, sent.tool_choice);
+        assert_eq!(back.response_format, sent.response_format);
+        let names = |r: &Request| {
+            r.tools
+                .iter()
+                .map(|t| match t {
+                    Tool::Function { name, parameters, .. } => (name.clone(), parameters.clone()),
+                    Tool::Provider { .. } => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&back), names(&sent));
+        assert_eq!(back.params.max_output_tokens, Some(500));
+        assert_eq!(back.params.reasoning.effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn effort_none_a_model_cannot_take_becomes_its_lowest_and_a_result_keeps_its_picture() {
+        let mut req = chat_turn();
+        req.params.reasoning.effort = Some("none".into());
+        req.messages.push(Message {
+            role: Role::Tool,
+            content: vec![Block::ToolResult {
+                tool_call_id: "call_2".into(),
+                content: vec![
+                    Block::text("the chart"),
+                    Block::Image {
+                        source: ImageSource::Url { url: "https://example.invalid/c.png".into() },
+                        cache: None,
+                    },
+                ],
+                is_error: false,
+                cache: None,
+            }],
+        });
+        let mut notes = Notes::default();
+        let body = build_request(&req, &sol(), &mut notes).unwrap();
+        assert_eq!(body["reasoning"], json!({ "effort": "low" }));
+        assert_eq!(notes.adjusted, vec!["reasoning cannot be switched off on this model; the effort low was used"]);
+        let last = body["input"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(
+            last,
+            json!({ "type": "function_call_output", "call_id": "call_2", "output": [
+                { "type": "input_text", "text": "the chart" },
+                { "type": "input_image", "image_url": "https://example.invalid/c.png", "detail": "auto" },
+            ] })
+        );
+        // A model that takes `none`, and one that does not reason: no `include` for the latter.
+        let mut terra = sol();
+        terra.reasoning_efforts.insert(0, "none".into());
+        let body = build_request(&req, &terra, &mut Notes::default()).unwrap();
+        assert_eq!(body["reasoning"], json!({ "effort": "none" }));
+        let plain = Profile { upstream_model: "gpt-x".into(), ..Default::default() };
+        let mut req = chat_turn();
+        req.params.reasoning.effort = None;
+        let body = build_request(&req, &plain, &mut Notes::default()).unwrap();
+        assert!(body.get("include").is_none() && body.get("reasoning").is_none(), "{body}");
     }
 }

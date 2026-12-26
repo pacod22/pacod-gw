@@ -67,6 +67,9 @@ pub struct SchemaTarget<'a> {
     pub model: &'a Model,
     /// The provider's quirk `drop_fields`: removed from every request on its wire.
     pub provider_drop_fields: &'a [String],
+    /// The provider serves OpenAI's Responses API (quirk `responses_api`): a model that takes
+    /// function tools only there is sent such requests that way.
+    pub responses_api: bool,
     pub terms: GrantTerms,
 }
 
@@ -78,9 +81,11 @@ impl<'a> SchemaTarget<'a> {
 
     /// A model under the given grant terms, for example an organisation's.
     pub fn with_terms(snap: &'a Snapshot, m: &'a ModelRt, terms: GrantTerms) -> Self {
+        let provider = snap.providers.get(&m.doc.provider_id);
         SchemaTarget {
             model: &m.doc,
-            provider_drop_fields: snap.providers.get(&m.doc.provider_id).map_or(&[], |p| &p.doc.quirks.drop_fields),
+            provider_drop_fields: provider.map_or(&[], |p| &p.doc.quirks.drop_fields),
+            responses_api: provider.is_some_and(|p| p.doc.quirks.responses_api),
             terms,
         }
     }
@@ -252,8 +257,9 @@ impl Accepted {
                 SchemaOutput::None
             },
             json_mode: caps.json_mode,
-            // Every interface this schema spells reaches such a model as chat completions.
-            tools: caps.tools && !caps.tools_responses_only,
+            // A model that takes function tools only on the Responses API takes them where its
+            // provider serves that API: the gateway translates such a request there.
+            tools: caps.tools && (!caps.tools_responses_only || t.responses_api),
             tool_choice_none: caps.tool_choice_none,
             tool_choice_forced: caps.tool_choice_forced,
             stop: !dropped("stop"),
@@ -761,7 +767,7 @@ mod tests {
     #[test]
     fn a_conforming_request_keeps_every_parameter_on_every_preset() {
         for (m, family) in models() {
-            let target = SchemaTarget { model: &m, provider_drop_fields: &[], terms: terms() };
+            let target = SchemaTarget { model: &m, provider_drop_fields: &[], responses_api: false, terms: terms() };
             for spelling in SPELLINGS {
                 let schema = model_schema(&target, spelling);
                 let valid = holds(&m.name, &schema, &[&m], None, spelling);
@@ -782,7 +788,7 @@ mod tests {
                     continue;
                 }
                 let mut req = pacod_gw_dialects::native::parse_request(&serde_json::to_vec(&request).unwrap()).unwrap();
-                let ruled = rule_out(&m, wire(family), &mut req, UnsupportedParams::Drop).unwrap();
+                let ruled = rule_out(&m, wire(family), false, &mut req, UnsupportedParams::Drop).unwrap();
                 assert!(ruled.dropped.is_empty(), "{}: {f} conforms but lost {:?}", m.name, ruled.dropped);
             }
         }
@@ -791,7 +797,7 @@ mod tests {
     #[test]
     fn what_the_schema_forbids_is_dropped() {
         for (m, _) in models() {
-            let target = SchemaTarget { model: &m, provider_drop_fields: &[], terms: terms() };
+            let target = SchemaTarget { model: &m, provider_drop_fields: &[], responses_api: false, terms: terms() };
             let schema = model_schema(&target, Spelling::Native);
             let p = &schema["properties"];
             for name in ["temperature", "top_p", "top_k", "frequency_penalty", "presence_penalty"] {
@@ -839,8 +845,10 @@ mod tests {
         for pool in [["anthropic-sonnet-5-5", "openai-gpt-5-6"], ["deepseek", "glm-5"], ["openai-chat", "gemini-3-pro"]]
         {
             let members: Vec<Model> = pool.iter().map(|p| preset_model(p)).collect();
-            let targets: Vec<SchemaTarget<'_>> =
-                members.iter().map(|m| SchemaTarget { model: m, provider_drop_fields: &[], terms: terms() }).collect();
+            let targets: Vec<SchemaTarget<'_>> = members
+                .iter()
+                .map(|m| SchemaTarget { model: m, provider_drop_fields: &[], responses_api: false, terms: terms() })
+                .collect();
             for spelling in SPELLINGS {
                 let schema = template_schema("t", &spec, &targets, spelling);
                 let refs: Vec<&Model> = members.iter().collect();
@@ -854,8 +862,10 @@ mod tests {
         }
         // Where the whole pool takes them, a default is a default and a locked value is fixed.
         let members = [preset_model("openai-chat"), preset_model("gemini-3-pro")];
-        let targets: Vec<SchemaTarget<'_>> =
-            members.iter().map(|m| SchemaTarget { model: m, provider_drop_fields: &[], terms: terms() }).collect();
+        let targets: Vec<SchemaTarget<'_>> = members
+            .iter()
+            .map(|m| SchemaTarget { model: m, provider_drop_fields: &[], responses_api: false, terms: terms() })
+            .collect();
         let schema = template_schema("t", &spec, &targets, Spelling::Native);
         let p = &schema["properties"];
         assert_eq!(p["temperature"]["default"], 0.3);
@@ -863,8 +873,10 @@ mod tests {
         assert_eq!(p["model"], json!({ "const": "@t" }));
         // A sampling parameter one member refuses is refused for the template.
         let members = [preset_model("anthropic-sonnet-5-5"), preset_model("openai-gpt-5-6")];
-        let targets: Vec<SchemaTarget<'_>> =
-            members.iter().map(|m| SchemaTarget { model: m, provider_drop_fields: &[], terms: terms() }).collect();
+        let targets: Vec<SchemaTarget<'_>> = members
+            .iter()
+            .map(|m| SchemaTarget { model: m, provider_drop_fields: &[], responses_api: false, terms: terms() })
+            .collect();
         let schema = template_schema("t", &spec, &targets, Spelling::Native);
         assert_eq!(schema["properties"]["temperature"], json!(false));
         assert_eq!(
@@ -876,7 +888,7 @@ mod tests {
     #[test]
     fn a_model_schema_says_what_the_profile_and_the_grant_say() {
         let deepseek = preset_model("deepseek");
-        let t = SchemaTarget { model: &deepseek, provider_drop_fields: &[], terms: terms() };
+        let t = SchemaTarget { model: &deepseek, provider_drop_fields: &[], responses_api: false, terms: terms() };
         let s = model_schema(&t, Spelling::Native);
         let p = &s["properties"];
         assert_eq!(s["$schema"], "https://json-schema.org/draft/2020-12/schema");
@@ -898,7 +910,7 @@ mod tests {
         assert_eq!(o["properties"]["reasoning_effort"]["enum"], json!(["none", "low", "high", "max"]));
 
         let haiku = preset_model("anthropic-budget");
-        let t = SchemaTarget { model: &haiku, provider_drop_fields: &[], terms: terms() };
+        let t = SchemaTarget { model: &haiku, provider_drop_fields: &[], responses_api: false, terms: terms() };
         let a = model_schema(&t, Spelling::Anthropic);
         let p = &a["properties"];
         assert_eq!(p["temperature"], json!({ "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0 }));
@@ -909,9 +921,24 @@ mod tests {
         );
         assert!(p.get("frequency_penalty").is_none(), "Anthropic's API has no penalties");
 
+        // GPT-6.2 Sol takes function tools where its provider serves the Responses API, and
+        // the gateway sends them there; elsewhere it takes none.
+        let sol = preset_model("openai-responses-tools");
+        for (responses_api, tools) in [(true, true), (false, false)] {
+            let t = SchemaTarget { model: &sol, provider_drop_fields: &[], responses_api, terms: terms() };
+            assert_eq!(Accepted::of(&t).tools, tools, "responses_api {responses_api}");
+            let p = model_schema(&t, Spelling::OpenAiChat)["properties"].clone();
+            assert_eq!(p.get("tools").is_some_and(|t| t != &json!(false)), tools, "{p}");
+        }
+
         // What the provider or the model drops from every request.
         let xai = preset_model("xai-reasoning");
-        let t = SchemaTarget { model: &xai, provider_drop_fields: &["temperature".to_owned()], terms: terms() };
+        let t = SchemaTarget {
+            model: &xai,
+            provider_drop_fields: &["temperature".to_owned()],
+            responses_api: false,
+            terms: terms(),
+        };
         let p = model_schema(&t, Spelling::OpenAiChat)["properties"].clone();
         assert_eq!((&p["stop"], &p["temperature"]), (&json!(false), &json!(false)));
     }
@@ -922,7 +949,7 @@ mod tests {
             json!({ "name": "openai/e", "provider_id": "prv", "upstream_id": "e", "kind": "embedding" }),
         )
         .unwrap();
-        let t = SchemaTarget { model: &m, provider_drop_fields: &[], terms: GrantTerms::open() };
+        let t = SchemaTarget { model: &m, provider_drop_fields: &[], responses_api: false, terms: GrantTerms::open() };
         let s = model_schema(&t, Spelling::OpenAiChat);
         assert_eq!(s["properties"]["dimensions"], json!({ "type": "integer", "minimum": 1 }));
         assert!(s["properties"].get("temperature").is_none());

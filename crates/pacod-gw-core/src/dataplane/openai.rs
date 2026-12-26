@@ -231,11 +231,10 @@ pub(super) fn shape_same(
     if has_tools && !caps.tools {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take tools", model.name)));
     }
+    // At a provider that serves the Responses API such a request was sent there instead
+    // (`translate::to_responses`); this one does not.
     if has_tools && caps.tools_responses_only {
-        return Err(GwError::unsupported_feature(format!(
-            "the model \"{}\" takes function tools only on the Responses API (/v1/responses)",
-            model.name
-        )));
+        return Err(super::translate::responses_only(model));
     }
     if let Some(e) = top.get("tool_choice") {
         let raw = &bytes[e.value.clone()];

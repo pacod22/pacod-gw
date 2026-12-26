@@ -659,12 +659,13 @@ fn micros(t: jiff::Timestamp) -> jiff::Timestamp {
     jiff::Timestamp::from_nanosecond(n - n.rem_euclid(1_000)).unwrap()
 }
 
-/// GPT-6.2 Sol and GPT-6.3 Astra take function tools only on the Responses API: a Responses
-/// caller is relayed with them, while a call that would reach the model as chat completions
-/// with function tools is refused before anything is sent, and a chat call without tools
-/// goes through.
+/// GPT-6.2 Sol and GPT-6.3 Astra take function tools only on the Responses API. At a provider
+/// that serves it, a call of any dialect that offers them function tools goes there, translated:
+/// whole and streamed, a tool loop's second turn included. A call without tools keeps chat
+/// completions. At a provider without the Responses API, such tools are refused before anything
+/// is sent.
 #[tokio::test]
-async fn function_tools_for_a_responses_only_model_need_the_responses_api() {
+async fn function_tools_for_a_responses_only_model_go_to_the_responses_api() {
     let w = setup().await;
     let (_, providers) = w.gw.api("GET", "/providers", None).await;
     let provider = |name: &str| {
@@ -690,22 +691,11 @@ async fn function_tools_for_a_responses_only_model_need_the_responses_api() {
     }
     let refused = |r: &Reply| {
         assert_eq!(r.status, 400, "{}", r.text);
-        // Each interface spells the error its own way; every one names the way to the tools.
+        // Each interface spells the error its own way; every one names the reason.
         let v = r.json();
-        assert!(v["error"]["message"].as_str().unwrap().contains("only on the Responses API (/v1/responses)"), "{v}");
+        let message = v["error"]["message"].as_str().unwrap();
+        assert!(message.contains("only on OpenAI's Responses API, which its provider here does not serve"), "{v}");
     };
-
-    // The Responses API, relayed: the tools go along.
-    let tools =
-        json!([{ "type": "function", "name": "weather", "parameters": { "type": "object", "properties": {} } }]);
-    let r = post(&w, json!({ "model": "openai/sol", "input": "Bern?", "tools": tools })).await;
-    assert_eq!(r.status, 200, "{}", r.text);
-    assert_eq!(w.sent("/v1/responses")[0]["tools"][0]["name"], "weather");
-
-    // The same Responses call at a chat-completions provider would be translated: refused.
-    refused(&post(&w, json!({ "model": "compat/sol", "input": "Bern?", "tools": tools })).await);
-
-    // Chat completions and Anthropic's Messages reach it as chat completions: refused.
     let call = |path: &str, body: Value| {
         let req = w.gw.http.post(format!("{}{path}", w.gw.data)).bearer_auth(&w.fx.key);
         let req = if path == "/v1/messages" { req.header("anthropic-version", "2023-06-01") } else { req };
@@ -716,21 +706,112 @@ async fn function_tools_for_a_responses_only_model_need_the_responses_api() {
     };
     let chat_tools = json!([{ "type": "function", "function": { "name": "weather", "parameters": { "type": "object", "properties": {} } } }]);
     let user = json!([{ "role": "user", "content": "Bern?" }]);
-    refused(
-        &call("/v1/chat/completions", json!({ "model": "openai/sol", "messages": user, "tools": chat_tools })).await,
-    );
-    let claude_tools = json!([{ "name": "weather", "input_schema": { "type": "object", "properties": {} } }]);
-    refused(
-        &call(
-            "/v1/messages",
-            json!({ "model": "openai/sol", "max_tokens": 64, "messages": user, "tools": claude_tools }),
-        )
-        .await,
-    );
-    assert!(w.sent("/v1/chat/completions").is_empty(), "nothing refused reached the provider");
 
-    // Without tools, chat completions is served.
+    // The Responses API, relayed: the tools go along.
+    let tools =
+        json!([{ "type": "function", "name": "weather", "parameters": { "type": "object", "properties": {} } }]);
+    let r = post(&w, json!({ "model": "openai/sol", "input": "Bern?", "tools": tools })).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(w.sent("/v1/responses")[0]["tools"][0]["name"], "weather");
+
+    // Chat completions with tools: sent to the Responses API, answered as chat completions.
+    script(&w.mock, &["tool=weather"]);
+    let r = call(
+        "/v1/chat/completions",
+        json!({ "model": "openai/sol", "messages": user, "tools": chat_tools, "max_completion_tokens": 300 }),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let v = r.json();
+    assert_eq!(v["object"], "chat.completion", "{v}");
+    assert_eq!(v["choices"][0]["finish_reason"], "tool_calls", "{v}");
+    let tool_call = v["choices"][0]["message"]["tool_calls"][0].clone();
+    assert_eq!(tool_call["function"]["name"], "weather", "{v}");
+    assert!(v["usage"]["completion_tokens"].as_u64().is_some(), "{v}");
+    let sent = w.sent("/v1/responses");
+    let sent = &sent[1];
+    assert_eq!(sent["model"], "gpt-6.2-sol");
+    assert_eq!((&sent["store"], &sent["max_output_tokens"]), (&json!(false), &json!(300)));
+    assert_eq!(
+        sent["tools"],
+        json!([{ "type": "function", "name": "weather", "parameters": { "type": "object", "properties": {} }, "strict": false }])
+    );
+    assert_eq!(sent["input"], json!([{ "type": "message", "role": "user", "content": "Bern?" }]));
+    assert!(w.sent("/v1/chat/completions").is_empty(), "nothing went to chat completions");
+
+    // The loop's second turn: the call and its result are items.
+    let id = tool_call["id"].as_str().unwrap();
+    let turn = json!([
+        { "role": "user", "content": "Bern?" },
+        { "role": "assistant", "content": null, "tool_calls": [tool_call] },
+        { "role": "tool", "tool_call_id": id, "content": "Sunny" },
+    ]);
+    let r = call("/v1/chat/completions", json!({ "model": "openai/sol", "messages": turn, "tools": chat_tools })).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.json()["choices"][0]["message"]["role"], "assistant");
+    let input = w.sent("/v1/responses")[2]["input"].clone();
+    assert_eq!(
+        input[1],
+        json!({ "type": "function_call", "call_id": id, "name": "weather", "arguments": tool_call["function"]["arguments"] })
+    );
+    assert_eq!(input[2], json!({ "type": "function_call_output", "call_id": id, "output": "Sunny" }));
+
+    // Streamed: chat-completions chunks with the call, then [DONE].
+    script(&w.mock, &["tool=weather"]);
+    let r = call(
+        "/v1/chat/completions",
+        json!({ "model": "openai/sol", "messages": user, "tools": chat_tools, "stream": true,
+                "stream_options": { "include_usage": true } }),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(w.sent("/v1/responses")[3]["stream"], true);
+    let chunks: Vec<Value> = r
+        .text
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .filter(|d| *d != "[DONE]")
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    assert!(r.text.trim_end().ends_with("data: [DONE]"), "{}", r.text);
+    assert!(chunks.iter().all(|c| c["object"] == "chat.completion.chunk"), "{}", r.text);
+    let named = chunks.iter().find_map(|c| c["choices"][0]["delta"]["tool_calls"][0]["function"]["name"].as_str());
+    assert_eq!(named, Some("weather"), "{}", r.text);
+    assert!(chunks.iter().any(|c| c["choices"][0]["finish_reason"] == "tool_calls"), "{}", r.text);
+    assert!(chunks.iter().any(|c| c["usage"]["completion_tokens"].as_u64().is_some()), "{}", r.text);
+
+    // Anthropic's Messages with tools: the same way, answered as a tool_use.
+    script(&w.mock, &["tool=weather"]);
+    let claude_tools = json!([{ "name": "weather", "input_schema": { "type": "object", "properties": {} } }]);
+    let r = call(
+        "/v1/messages",
+        json!({ "model": "openai/sol", "max_tokens": 64, "messages": user, "tools": claude_tools }),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let v = r.json();
+    assert_eq!(v["stop_reason"], "tool_use", "{v}");
+    assert_eq!(v["content"].as_array().unwrap().last().unwrap()["name"], "weather", "{v}");
+    assert_eq!(w.sent("/v1/responses").len(), 5);
+    assert!(w.sent("/v1/chat/completions").is_empty(), "nothing went to chat completions");
+
+    // Without tools, chat completions is served as chat completions.
     let r = call("/v1/chat/completions", json!({ "model": "openai/sol", "messages": user })).await;
     assert_eq!(r.status, 200, "{}", r.text);
     assert_eq!(w.sent("/v1/chat/completions")[0]["model"], "gpt-6.2-sol");
+
+    // A provider without the Responses API cannot be given the tools, from any interface.
+    refused(&post(&w, json!({ "model": "compat/sol", "input": "Bern?", "tools": tools })).await);
+    refused(
+        &call("/v1/chat/completions", json!({ "model": "compat/sol", "messages": user, "tools": chat_tools })).await,
+    );
+    refused(
+        &call(
+            "/v1/messages",
+            json!({ "model": "compat/sol", "max_tokens": 64, "messages": user, "tools": claude_tools }),
+        )
+        .await,
+    );
+    assert_eq!(w.sent("/v1/chat/completions").len(), 1, "nothing refused reached the provider");
+    assert_eq!(w.sent("/v1/responses").len(), 5, "nothing refused reached the provider");
 }

@@ -279,6 +279,7 @@ fn model_view(obj: &Obj<Model>, snap: &Snapshot) -> Item<ModelView> {
                         .providers
                         .get(&obj.doc.provider_id)
                         .map_or(&[], |p| &p.doc.quirks.drop_fields),
+                    responses_api: snap.providers.get(&obj.doc.provider_id).is_some_and(|p| p.doc.quirks.responses_api),
                     terms: GrantTerms::open(),
                 },
                 Spelling::Native,

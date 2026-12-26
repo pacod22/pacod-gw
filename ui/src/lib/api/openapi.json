@@ -24056,7 +24056,7 @@
           },
           "tools_responses_only": {
             "type": "boolean",
-            "description": "Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a\nchat-completions request that offers them at every effort (recorded 2026-12). A request\nwith function tools that the gateway would send upstream as chat completions is refused\nhere, naming the Responses API; a Responses caller is relayed as it is."
+            "description": "Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a\nchat-completions request that offers them at every effort (recorded 2026-12). At a\nprovider that serves the Responses API (quirk `responses_api`), a managed request of any\ninterface that offers such a model function tools is sent there, translated, and its\nanswer translated back; a Responses caller is relayed as it is. At a provider without\nthat API it is refused. A request without function tools keeps chat completions."
           },
           "max_tokens_field": {
             "$ref": "#/components/schemas/MaxTokensField",
