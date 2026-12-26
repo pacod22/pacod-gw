@@ -140,7 +140,7 @@ PGW_EGRESS_ALLOW_PRIVATE=host.docker.internal # private addresses are refused ot
 `<provider>/<model id at the provider>` needs nothing else. Its kind and capability preset are
 guessed from the model id as the full gateway's discovery does, and for Claude models by their
 generation (a thinking budget up to Haiku 4.5 and Sonnet 4.x, Sonnet 5.5's own preset, always
-thinking for Opus 5.5 and Fable 5.1). `check` shows the guess; set `_CAPABILITIES` where it is
+thinking from Opus 5.5, Sonnet 5.6, Fable 5.1 and Mythos 5.1). `check` shows the guess; set `_CAPABILITIES` where it is
 wrong, for a fine-tuned or a new model for example.
 
 | Attribute | Meaning |
