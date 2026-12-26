@@ -888,14 +888,15 @@ pub(crate) fn guess(p: &ProviderCfg, upstream: &str) -> (ModelKind, &'static str
 
 /// The capability preset of a Claude model, by its generation, as the presets describe them:
 /// thinking with a token budget up to Haiku 4.5, Sonnet 4.x and Opus 4.6; adaptive thinking
-/// from Opus 4.7 and Sonnet 5; Sonnet 5.5's own; always thinking for Opus 5.5 and Fable 5.1.
-/// `None` for an id it cannot read. The full gateway's suggestion knows only the adaptive one.
+/// from Opus 4.7 and Sonnet 5; Sonnet 5.5's own; always thinking from Opus 5.5, Sonnet 5.6, Fable 5.1
+/// and Mythos 5.1. `None` for an id it cannot read. The full gateway's suggestion (model/repo.rs,
+/// claude_preset) draws the same line from Claude 5 on.
 fn anthropic_preset(upstream: &str) -> Option<&'static str> {
     let id = upstream.to_ascii_lowercase();
     if id.starts_with("claude-3") {
         return Some("anthropic-budget");
     }
-    let (family, rest) = ["opus", "sonnet", "haiku", "fable"].into_iter().find_map(|f| {
+    let (family, rest) = ["opus", "sonnet", "haiku", "fable", "mythos"].into_iter().find_map(|f| {
         id.strip_prefix("claude-").and_then(|r| r.strip_prefix(f)).and_then(|r| r.strip_prefix('-')).map(|r| (f, r))
     })?;
     let mut parts = rest.split('-');
@@ -907,8 +908,9 @@ fn anthropic_preset(upstream: &str) -> Option<&'static str> {
         "haiku" | "sonnet" if v < 50 => "anthropic-budget",
         "opus" if v < 47 => "anthropic-budget",
         "sonnet" if v == 55 => "anthropic-sonnet-5-5",
+        "sonnet" if v >= 56 => "anthropic-always-thinking",
         "opus" if v >= 55 => "anthropic-always-thinking",
-        "fable" if v >= 51 => "anthropic-always-thinking",
+        "fable" | "mythos" if v >= 51 => "anthropic-always-thinking",
         _ => "anthropic-adaptive",
     })
 }
@@ -1419,6 +1421,11 @@ mod tests {
             ("claude-sonnet-5-5", "anthropic-sonnet-5-5"),
             ("claude-opus-5-5", "anthropic-always-thinking"),
             ("claude-fable-5-1", "anthropic-always-thinking"),
+            ("claude-sonnet-5-6", "anthropic-always-thinking"),
+            ("claude-opus-5-6", "anthropic-always-thinking"),
+            ("claude-fable-5-2", "anthropic-always-thinking"),
+            ("claude-mythos-5", "anthropic-adaptive"),
+            ("claude-mythos-5-2", "anthropic-always-thinking"),
         ] {
             assert_eq!(anthropic_preset(id), Some(preset), "{id}");
         }
