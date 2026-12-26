@@ -178,6 +178,7 @@ pub(crate) struct RuledOut {
 pub(crate) fn rule_out(
     model: &Model,
     wire: Wire,
+    responses: bool,
     req: &mut Request,
     policy: UnsupportedParams,
 ) -> Result<RuledOut, GwError> {
@@ -186,12 +187,10 @@ pub(crate) fn rule_out(
     if !req.tools.is_empty() && !caps.tools {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take tools", model.name)));
     }
-    let function_tools = req.tools.iter().any(|t| matches!(t, Tool::Function { .. }));
-    if function_tools && caps.tools_responses_only && wire == Wire::OpenAi {
-        return Err(GwError::unsupported_feature(format!(
-            "the model \"{}\" takes function tools only on the Responses API (/v1/responses)",
-            model.name
-        )));
+    // Such a model's function tools go to its provider's Responses API (`to_responses`); a
+    // provider that does not serve it cannot be given them.
+    if offers_function_tools(req) && caps.tools_responses_only && wire == Wire::OpenAi && !responses {
+        return Err(responses_only(model));
     }
     if !caps.vision && (has_image(&req.system) || req.messages.iter().any(|m| has_image(&m.content))) {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take images", model.name)));
@@ -222,6 +221,36 @@ pub(crate) fn rule_out(
     Ok(out)
 }
 
+/// The refusal of function tools for a model that takes them only on OpenAI's Responses API, at
+/// a provider that does not serve it (quirk `responses_api`).
+pub(super) fn responses_only(model: &Model) -> GwError {
+    GwError::unsupported_feature(format!(
+        "the model \"{}\" takes function tools only on OpenAI's Responses API, which its provider here does not serve",
+        model.name
+    ))
+}
+
+fn offers_function_tools(req: &Request) -> bool {
+    req.tools.iter().any(|t| matches!(t, Tool::Function { .. }))
+}
+
+/// Whether a request goes to the provider's Responses API rather than its chat completions: it
+/// offers function tools to a model that takes them only there (GPT-6.2 Sol, GPT-6.3 Astra), at
+/// a provider that serves that API. Every other request keeps its route and its bytes. A request
+/// that cannot be read keeps its route too, which reports the fault.
+pub(super) fn to_responses(
+    iface: Interface,
+    wire: Wire,
+    bytes: &Bytes,
+    target: &Target,
+    call: Option<&PathCall>,
+) -> bool {
+    wire == Wire::OpenAi
+        && target.model.doc.capabilities.tools_responses_only
+        && target.provider.doc.quirks.responses_api
+        && parse(iface, bytes, call).is_ok_and(|req| offers_function_tools(&req))
+}
+
 /// The warning a caller is given when its schema is emulated.
 pub(super) fn emulated_note(model: &Model) -> String {
     format!(
@@ -230,10 +259,13 @@ pub(super) fn emulated_note(model: &Model) -> String {
     )
 }
 
-/// Reads the caller's request, governs it and writes the provider's.
+/// Reads the caller's request, governs it and writes the provider's: in the wire's dialect, or
+/// as a Responses API call (`responses`, see [`to_responses`]).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn shape(
     iface: Interface,
     wire: Wire,
+    responses: bool,
     bytes: &Bytes,
     target: &Target,
     params: &GatewayParams,
@@ -247,7 +279,7 @@ pub(super) fn shape(
     let spec = target.template.as_ref().map(|t| &t.spec);
 
     // --- what the capability profile rules out ---
-    let RuledOut { mut dropped, emulated } = rule_out(model, wire, &mut req, policy)?;
+    let RuledOut { mut dropped, emulated } = rule_out(model, wire, responses, &mut req, policy)?;
 
     // --- parameters: template, caller, capability filter ---
     let caller = CallerParams {
@@ -302,13 +334,16 @@ pub(super) fn shape(
     // --- the provider's request ---
     let mut notes = Notes::default();
     let mut body = match wire {
+        Wire::OpenAi if responses => responses::build_request(&req, &profile, &mut notes),
         Wire::OpenAi => openai::build_request(&req, &profile, &mut notes),
         Wire::Anthropic => anthropic::build_request(&req, &profile, &mut notes),
         Wire::Gemini => gemini::build_request(&req, &profile, &mut notes),
     }
     .map_err(dialect_error)?;
-    // What the provider's quirk profile adds and removes, as on the same-dialect route.
+    // What the provider's quirk profile adds and removes from chat completions, as on the
+    // same-dialect route. A Responses call is written for that API alone.
     if wire == Wire::OpenAi
+        && !responses
         && let Some(obj) = body.as_object_mut()
     {
         let quirks = &target.provider.doc.quirks;

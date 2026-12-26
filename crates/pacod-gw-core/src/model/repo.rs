@@ -158,9 +158,11 @@ pub struct Capabilities {
     /// an effort, because its default is `medium`. Managed mode then sends `none`.
     pub reasoning_with_tools: bool,
     /// Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a
-    /// chat-completions request that offers them at every effort (recorded 2026-12). A request
-    /// with function tools that the gateway would send upstream as chat completions is refused
-    /// here, naming the Responses API; a Responses caller is relayed as it is.
+    /// chat-completions request that offers them at every effort (recorded 2026-12). At a
+    /// provider that serves the Responses API (quirk `responses_api`), a managed request of any
+    /// interface that offers such a model function tools is sent there, translated, and its
+    /// answer translated back; a Responses caller is relayed as it is. At a provider without
+    /// that API it is refused. A request without function tools keeps chat completions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tools_responses_only: bool,
     pub max_tokens_field: MaxTokensField,
@@ -404,7 +406,7 @@ pub fn capability_presets() -> Vec<CapabilityPreset> {
         // and no effort above xhigh is taken there (max is the Responses API's).
         CapabilityPreset {
             name: "openai-responses-tools",
-            description: "OpenAI GPT-6.2 Sol and GPT-6.3 Astra: effort low to xhigh, no `none`; sampling parameters rejected; function tools only on the Responses API, so a request with function tools that would go upstream as chat completions is refused.",
+            description: "OpenAI GPT-6.2 Sol and GPT-6.3 Astra: effort low to xhigh, no `none`; sampling parameters rejected; function tools only on the Responses API, so a request with function tools is sent there, translated, at a provider that serves it (quirk responses_api) and refused at one that does not.",
             family: Family::Openai,
             capabilities: Capabilities {
                 temperature: Rejected,

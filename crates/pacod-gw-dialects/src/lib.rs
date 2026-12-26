@@ -11,7 +11,7 @@
 //! | [`anthropic`] | the same | the same |
 //! | [`native`] | the same | – (no provider speaks it) |
 //! | [`gemini`] | the same | the same |
-//! | [`responses`] | the same | `read_response`, `provider_stream` (for the response cache) |
+//! | [`responses`] | the same | `build_request` (function tools for a Responses-only model), `read_response`, `provider_stream` |
 
 pub mod anthropic;
 pub mod assemble;

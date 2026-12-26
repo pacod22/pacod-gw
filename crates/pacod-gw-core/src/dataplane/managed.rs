@@ -195,6 +195,9 @@ pub struct Plan {
     pub wire: Wire,
     /// False when the request went through the neutral model.
     pub same_dialect: bool,
+    /// The provider is called on OpenAI's Responses API: a Responses caller relayed, or a
+    /// caller of another dialect whose function tools only that API takes (`translate::to_responses`).
+    pub responses_api: bool,
     pub target: Target,
     pub params: GatewayParams,
     pub model_requested: String,
@@ -217,6 +220,7 @@ pub struct Plan {
 struct Shape {
     wire: Wire,
     same_dialect: bool,
+    responses_api: bool,
     shaped: Shaped,
     profile: Option<Profile>,
 }
@@ -242,6 +246,11 @@ fn shape_for(
         (Interface::Gemini, Wire::Gemini) => super::gemini::same_dialect(bytes, target),
         _ => false,
     };
+    let relayed = iface == Interface::Responses && same_dialect;
+    // Function tools for a model that takes them only on the Responses API go there, from any
+    // dialect, translated.
+    let to_responses = !relayed && translate::to_responses(iface, wire, bytes, target, call);
+    let same_dialect = same_dialect && !to_responses;
     let (shaped, profile) = match (same_dialect, wire) {
         (true, Wire::OpenAi) if iface == Interface::Responses => {
             (super::responses::shape_same(bytes, top, target, params, policy)?, None)
@@ -250,7 +259,7 @@ fn shape_for(
         (true, Wire::Anthropic) => (anthropic::shape_same(bytes, top, target, params, policy)?, None),
         (true, Wire::Gemini) => (super::gemini::shape_same(bytes, top, target, policy, call)?, None),
         (false, _) => {
-            let (shaped, profile) = translate::shape(iface, wire, bytes, target, params, policy, call)?;
+            let (shaped, profile) = translate::shape(iface, wire, to_responses, bytes, target, params, policy, call)?;
             (shaped, Some(profile))
         }
     };
@@ -259,7 +268,7 @@ fn shape_for(
         let top = scan(&shaped.body).map_err(GwError::internal)?;
         tools::check(&shaped.body, &top, allowed)?;
     }
-    Ok(Shape { wire, same_dialect, shaped, profile })
+    Ok(Shape { wire, same_dialect, responses_api: relayed || to_responses, shaped, profile })
 }
 
 /// Warnings for the caller: undeclared tag keys, and values the route had to change.
@@ -330,6 +339,7 @@ impl Plan {
                     self.target = target;
                     self.wire = shape.wire;
                     self.same_dialect = shape.same_dialect;
+                    self.responses_api = shape.responses_api;
                     self.shaped = shape.shaped;
                     self.profile = shape.profile;
                     return true;
@@ -342,14 +352,14 @@ impl Plan {
 
     /// The dialect the provider answers in: its wire's, or the Responses API's.
     pub fn reads(&self) -> Dialect {
-        reads(self.iface, self.wire, self.same_dialect)
+        if self.responses_api { Dialect::OpenAiResponses } else { self.wire.dialect() }
     }
 
     /// The URL of the provider call.
     pub fn url(&self) -> String {
         let doc = &self.target.provider.doc;
         match self.wire {
-            Wire::OpenAi if self.iface == Interface::Responses && self.same_dialect => doc.managed_url("responses"),
+            Wire::OpenAi if self.responses_api => doc.managed_url("responses"),
             Wire::OpenAi => doc.managed_url("chat/completions"),
             Wire::Anthropic => doc.managed_url("v1/messages"),
             // The model is part of Gemini's path; a stream is asked for as server-sent events.
@@ -363,12 +373,6 @@ impl Plan {
             }
         }
     }
-}
-
-/// The dialect a provider answers in: its wire's, except for a Responses caller relayed to a
-/// provider of the Responses API.
-fn reads(iface: Interface, wire: Wire, same_dialect: bool) -> Dialect {
-    if iface == Interface::Responses && same_dialect { Dialect::OpenAiResponses } else { wire.dialect() }
 }
 
 /// Reads a request and decides how it will be served. `call` is what the path of a
@@ -425,12 +429,14 @@ pub fn plan(
         return Err(GwError::invalid_request(format!("the model \"{}\" is not a chat model", target.model.doc.name)));
     }
 
-    let Shape { wire, same_dialect, shaped, profile } = shape_for(caller, iface, bytes, &top, &target, &params, call)?;
+    let Shape { wire, same_dialect, responses_api, shaped, profile } =
+        shape_for(caller, iface, bytes, &top, &target, &params, call)?;
     let warnings = warnings_for(caller, &params, &shaped);
     Ok(Plan {
         iface,
         wire,
         same_dialect,
+        responses_api,
         target,
         params,
         model_requested,
@@ -1240,7 +1246,7 @@ async fn run(
                 up.head.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
                 Some(Box::new(TranslateStream {
                     framer: SseFramer::new(),
-                    reader: translate::provider_stream(wire, &profile),
+                    reader: translate::provider_stream_of(reads, wire, &profile),
                     writer: None,
                     id: turn.as_ref().map(|t| t.id.clone()),
                     iface,
@@ -1314,9 +1320,9 @@ async fn run(
 
     // --- translated: read the provider's answer, write the caller's ---
     let profile = profile.unwrap_or_default();
-    let mut response = translate::read_response(wire, &body, &profile)?;
+    let mut response = translate::read_response_of(reads, wire, &body, &profile)?;
     // The model and service tier the provider reports, read as the tap reads them.
-    let reported = parse_whole(wire.dialect(), &body, &target.provider.usage_fields);
+    let reported = parse_whole(reads, &body, &target.provider.usage_fields);
     rec.absorb(Extracted {
         usage: response.usage.unwrap_or_default(),
         has_usage: response.usage.is_some(),
