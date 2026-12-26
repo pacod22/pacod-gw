@@ -5189,6 +5189,13 @@ export interface components {
              * @default true
              */
             reasoning_with_tools: boolean;
+            /**
+             * @description Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a
+             *     chat-completions request that offers them at every effort (recorded 2026-12). A request
+             *     with function tools that the gateway would send upstream as chat completions is refused
+             *     here, naming the Responses API; a Responses caller is relayed as it is.
+             */
+            tools_responses_only?: boolean;
             /** @default max_tokens */
             max_tokens_field: components["schemas"]["MaxTokensField"];
             /**

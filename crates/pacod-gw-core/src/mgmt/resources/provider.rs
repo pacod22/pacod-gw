@@ -1300,7 +1300,8 @@ mod tests {
             (Some(true), Some(true), Some(ReasoningStyle::Adaptive))
         );
         assert_eq!(opus.effort_levels.as_ref().unwrap().len(), 4, "`supported` itself is not a level");
-        assert_eq!(opus.suggestion(Family::Anthropic, "claude-opus-5-5").1, "anthropic-adaptive");
+        assert_eq!(opus.suggestion(Family::Anthropic, "claude-opus-5").1, "anthropic-adaptive");
+        assert_eq!(opus.suggestion(Family::Anthropic, "claude-opus-5-5").1, "anthropic-always-thinking");
         let haiku = anthropic_reported(&tree(false));
         assert_eq!(haiku.reasoning, Some(ReasoningStyle::Budget));
         assert_eq!(haiku.suggestion(Family::Anthropic, "claude-haiku-4-5").1, "anthropic-budget");

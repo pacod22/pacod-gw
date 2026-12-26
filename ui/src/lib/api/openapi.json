@@ -24054,6 +24054,10 @@
             "description": "Whether the model reasons in a chat-completions request that offers function tools.\nGPT-5.6 does not: there it takes only the effort `none`, and refuses a request without\nan effort, because its default is `medium`. Managed mode then sends `none`.",
             "default": true
           },
+          "tools_responses_only": {
+            "type": "boolean",
+            "description": "Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a\nchat-completions request that offers them at every effort (recorded 2026-12). A request\nwith function tools that the gateway would send upstream as chat completions is refused\nhere, naming the Responses API; a Responses caller is relayed as it is."
+          },
           "max_tokens_field": {
             "$ref": "#/components/schemas/MaxTokensField",
             "default": "max_tokens"

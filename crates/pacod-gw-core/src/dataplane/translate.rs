@@ -186,6 +186,13 @@ pub(crate) fn rule_out(
     if !req.tools.is_empty() && !caps.tools {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take tools", model.name)));
     }
+    let function_tools = req.tools.iter().any(|t| matches!(t, Tool::Function { .. }));
+    if function_tools && caps.tools_responses_only && wire == Wire::OpenAi {
+        return Err(GwError::unsupported_feature(format!(
+            "the model \"{}\" takes function tools only on the Responses API (/v1/responses)",
+            model.name
+        )));
+    }
     if !caps.vision && (has_image(&req.system) || req.messages.iter().any(|m| has_image(&m.content))) {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take images", model.name)));
     }

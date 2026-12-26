@@ -330,5 +330,7 @@ fn model_entry(id: &str) -> Value {
 pub(crate) fn models() -> Reply {
     let mut embedding = model_entry("gemini-embedding-2");
     embedding["supportedGenerationMethods"] = json!(["embedContent"]);
-    Reply::Json(json!({ "models": [model_entry("gemini-3.8-flash"), model_entry("gemini-3.5-flash-lite"), embedding] }))
+    Reply::Json(json!({
+        "models": [model_entry("gemini-4-neon"), model_entry("gemini-3.8-flash"), model_entry("gemini-3.5-flash-lite"), embedding]
+    }))
 }

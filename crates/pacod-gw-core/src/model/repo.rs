@@ -157,6 +157,12 @@ pub struct Capabilities {
     /// GPT-5.6 does not: there it takes only the effort `none`, and refuses a request without
     /// an effort, because its default is `medium`. Managed mode then sends `none`.
     pub reasoning_with_tools: bool,
+    /// Function tools only on the Responses API. GPT-6.2 Sol and GPT-6.3 Astra refuse a
+    /// chat-completions request that offers them at every effort (recorded 2026-12). A request
+    /// with function tools that the gateway would send upstream as chat completions is refused
+    /// here, naming the Responses API; a Responses caller is relayed as it is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tools_responses_only: bool,
     pub max_tokens_field: MaxTokensField,
     /// The request field that steers this model's reasoning on an OpenAI-compatible endpoint,
     /// where it differs from its provider's: GLM-5.3 takes an effort, GLM-4.7 a switch. Unset
@@ -196,6 +202,7 @@ impl Default for Capabilities {
             tool_choice_none: true,
             assistant_prefill: true,
             reasoning_with_tools: true,
+            tools_responses_only: false,
             max_tokens_field: MaxTokensField::MaxTokens,
             reasoning_param: None,
             drop_fields: Vec::new(),
@@ -380,7 +387,7 @@ pub fn capability_presets() -> Vec<CapabilityPreset> {
         },
         CapabilityPreset {
             name: "openai-gpt-5-6",
-            description: "OpenAI GPT-5.6: as openai-reasoning, with the effort `none`; a chat-completions request that offers function tools is sent with the effort `none`, the only one GPT-5.6 takes there.",
+            description: "OpenAI GPT-5.6, GPT-6.1 Terra and GPT-6 Luna: as openai-reasoning, with the effort `none`; a chat-completions request that offers function tools is sent with the effort `none`, the only one these models take there.",
             family: Family::Openai,
             capabilities: Capabilities {
                 temperature: Rejected,
@@ -393,9 +400,26 @@ pub fn capability_presets() -> Vec<CapabilityPreset> {
                 ..openai_base.clone()
             },
         },
+        // Recorded on Chat Completions (2026-12): function tools are refused at every effort,
+        // and no effort above xhigh is taken there (max is the Responses API's).
+        CapabilityPreset {
+            name: "openai-responses-tools",
+            description: "OpenAI GPT-6.2 Sol and GPT-6.3 Astra: effort low to xhigh, no `none`; sampling parameters rejected; function tools only on the Responses API, so a request with function tools that would go upstream as chat completions is refused.",
+            family: Family::Openai,
+            capabilities: Capabilities {
+                temperature: Rejected,
+                top_p: Rejected,
+                penalties: Rejected,
+                reasoning: ReasoningStyle::Effort,
+                reasoning_efforts: efforts(&["low", "medium", "high", "xhigh"]),
+                tools_responses_only: true,
+                max_tokens_field: MaxTokensField::MaxCompletionTokens,
+                ..openai_base.clone()
+            },
+        },
         CapabilityPreset {
             name: "anthropic-adaptive",
-            description: "Claude Opus 4.7 and later, Claude Sonnet 5, Claude Fable: sampling parameters are rejected, thinking is adaptive and steered by an effort level.",
+            description: "Claude Opus 4.7 to Claude Opus 5, Claude Sonnet 5, Claude Haiku 5.5, Claude Fable 5: sampling parameters are rejected, thinking is adaptive and steered by an effort level.",
             family: Family::Anthropic,
             capabilities: Capabilities {
                 temperature: Rejected,
@@ -409,7 +433,7 @@ pub fn capability_presets() -> Vec<CapabilityPreset> {
         },
         CapabilityPreset {
             name: "anthropic-always-thinking",
-            description: "Claude Opus 5.5 and Claude Fable 5.1: as adaptive, and thinking cannot be switched off; forcing a tool is rejected.",
+            description: "Claude Opus 5.5 and later, Claude Sonnet 5.6 and later, Claude Fable and Mythos 5.1 and later: as adaptive, and thinking cannot be switched off; forcing a tool is rejected.",
             family: Family::Anthropic,
             capabilities: Capabilities {
                 temperature: Rejected,
@@ -564,9 +588,27 @@ pub fn capability_presets() -> Vec<CapabilityPreset> {
         },
         CapabilityPreset {
             name: "gemini-3-flash",
-            description: "Gemini 3.6 and later Flash models: reasoning always on, steered by an effort (low, medium, high); sampling parameters ignored by the model and left out; no trailing assistant turn.",
+            description: "Gemini 3.6 and later Flash models, and Gemini Carbon (gemini-4-carbon): reasoning always on, steered by an effort (low, medium, high); sampling parameters ignored by the model and left out; no trailing assistant turn.",
             family: Family::Gemini,
             capabilities: gemini.clone(),
+        },
+        CapabilityPreset {
+            name: "gemini-4",
+            description: "Gemini Neon and Gemini Hydrogen (gemini-4-neon, gemini-4-hydrogen): as the Flash models, with the effort xhigh as well.",
+            family: Family::Gemini,
+            capabilities: Capabilities {
+                reasoning_efforts: efforts(&["low", "medium", "high", "xhigh"]),
+                ..gemini.clone()
+            },
+        },
+        CapabilityPreset {
+            name: "gemini-helium",
+            description: "Gemini Helium (gemini-helium): as gemini-4, with the effort minimal as well.",
+            family: Family::Gemini,
+            capabilities: Capabilities {
+                reasoning_efforts: efforts(&["minimal", "low", "medium", "high", "xhigh"]),
+                ..gemini.clone()
+            },
         },
         CapabilityPreset {
             name: "gemini-3-flash-lite",
@@ -790,7 +832,7 @@ pub fn suggested_preset(
     let id = upstream_id.trim_start_matches("models/").to_ascii_lowercase();
     let starts = |p: &str| id.starts_with(p);
     match family {
-        Family::Anthropic => "anthropic-adaptive",
+        Family::Anthropic => claude_preset(&id),
         Family::Typesafe => "decision",
         Family::Cohere => "rerank",
         _ if id.contains("embed") => "embedding",
@@ -804,6 +846,12 @@ pub fn suggested_preset(
         Family::Gemini | Family::Openai => {
             if starts("gemini-2") {
                 "gemini-2-5"
+            } else if starts("gemini-helium") {
+                "gemini-helium"
+            } else if starts("gemini-4-carbon") {
+                "gemini-3-flash"
+            } else if starts("gemini-4") {
+                "gemini-4"
             } else if starts("gemini-") && id.contains("flash-lite") {
                 "gemini-3-flash-lite"
             } else if starts("gemini-") && id.contains("pro") {
@@ -819,14 +867,20 @@ pub fn suggested_preset(
             } else if starts("glm-4") {
                 "glm-4"
             } else if starts("glm-") {
-                // GLM-5.3-Flash and the `…v…` models see images.
-                if vision == Some(true) || id.contains("flash") || id.contains("5v") { "glm-5-vision" } else { "glm-5" }
+                // GLM-5.3-Flash, GLM-5.4 and the `…v…` models see images.
+                if vision == Some(true) || id.contains("flash") || id.contains("5v") || starts("glm-5.4") {
+                    "glm-5-vision"
+                } else {
+                    "glm-5"
+                }
             } else if starts("kimi-k3") {
                 "kimi-k3"
             } else if starts("kimi-") {
                 "kimi-k2"
-            } else if starts("gpt-5.6") {
+            } else if starts("gpt-5.6") || (starts("gpt-6") && (id.contains("luna") || id.contains("terra"))) {
                 "openai-gpt-5-6"
+            } else if starts("gpt-6") {
+                "openai-responses-tools"
             } else if starts("gpt-5") || starts("o1") || starts("o3") || starts("o4") {
                 "openai-reasoning"
             } else if starts("gpt-") || starts("chatgpt") {
@@ -845,6 +899,30 @@ pub fn suggested_preset(
                 "openai-compatible"
             }
         }
+    }
+}
+
+/// Claude's preset from the model's line and version: the models that cannot switch thinking
+/// off (Claude Opus 5.5, Sonnet 5.6, Fable and Mythos 5.1, and their successors), Claude Sonnet
+/// 5.5's `between_tools`, and adaptive thinking for the others. Discovery takes a model whose
+/// thinking takes a budget to anthropic-budget (Reported::suggestion).
+fn claude_preset(id: &str) -> &'static str {
+    // claude-<line>-<major>[-<minor>][-<date>]; a part longer than two digits is a date.
+    let version = |line: &str| -> Option<(u32, u32)> {
+        let rest = id.strip_prefix("claude-")?.strip_prefix(line)?.strip_prefix('-')?;
+        let mut parts = rest.split('-');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next().filter(|p| p.len() <= 2).and_then(|p| p.parse().ok()).unwrap_or(0);
+        Some((major, minor))
+    };
+    let at_least = |line: &str, v: (u32, u32)| version(line).is_some_and(|have| have >= v);
+    if at_least("opus", (5, 5)) || at_least("sonnet", (5, 6)) || at_least("fable", (5, 1)) || at_least("mythos", (5, 1))
+    {
+        "anthropic-always-thinking"
+    } else if version("sonnet") == Some((5, 5)) {
+        "anthropic-sonnet-5-5"
+    } else {
+        "anthropic-adaptive"
     }
 }
 
@@ -1612,9 +1690,37 @@ mod tests {
         assert_eq!((s(Openai, "kimi-k3"), s(Openai, "kimi-k2.6")), ("kimi-k3", "kimi-k2"));
         assert_eq!((s(Openai, "gpt-5-mini"), s(Openai, "gpt-4.1-nano")), ("openai-reasoning", "openai-chat"));
         assert_eq!(s(Openai, "gpt-5.6-luna"), "openai-gpt-5-6");
+        assert_eq!((s(Openai, "gpt-6-luna"), s(Openai, "gpt-6.1-terra")), ("openai-gpt-5-6", "openai-gpt-5-6"));
+        assert_eq!(
+            (s(Openai, "gpt-6.2-sol"), s(Openai, "gpt-6.3-astra")),
+            ("openai-responses-tools", "openai-responses-tools")
+        );
+        assert_eq!((s(Gemini, "gemini-4-carbon"), s(Gemini, "gemini-4-neon")), ("gemini-3-flash", "gemini-4"));
+        assert_eq!((s(Gemini, "gemini-4-hydrogen"), s(Gemini, "gemini-helium")), ("gemini-4", "gemini-helium"));
+        assert_eq!(s(Openai, "glm-5.4"), "glm-5-vision");
         assert_eq!(suggested_preset(Ollama, "qwen3", None, Some(true)), "ollama-thinking");
         assert_eq!(s(Ollama, "llama3.2"), "ollama");
         assert_eq!(s(Anthropic, "claude-haiku-5-5"), "anthropic-adaptive");
+        assert_eq!(
+            (s(Anthropic, "claude-opus-5"), s(Anthropic, "claude-sonnet-5")),
+            ("anthropic-adaptive", "anthropic-adaptive")
+        );
+        assert_eq!(s(Anthropic, "claude-sonnet-5-5"), "anthropic-sonnet-5-5");
+        for id in [
+            "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-fable-5-1",
+            "claude-fable-5-2",
+            "claude-mythos-5-2",
+            "claude-opus-6",
+        ] {
+            assert_eq!(s(Anthropic, id), "anthropic-always-thinking", "{id}");
+        }
+        assert_eq!(
+            (s(Anthropic, "claude-fable-5"), s(Anthropic, "claude-haiku-4-5-20251001")),
+            ("anthropic-adaptive", "anthropic-adaptive")
+        );
         assert_eq!(s(Openai, "some-new-model"), "openai-compatible");
         assert_eq!((s(Openai, "grok-4"), s(Openai, "grok-code-fast-1")), ("xai-reasoning", "xai-reasoning"));
         assert_eq!((s(Openai, "grok-3-mini"), s(Openai, "grok-3")), ("xai-mini", "xai-chat"));
