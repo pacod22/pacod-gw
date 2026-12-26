@@ -658,3 +658,79 @@ fn micros(t: jiff::Timestamp) -> jiff::Timestamp {
     let n = t.as_nanosecond();
     jiff::Timestamp::from_nanosecond(n - n.rem_euclid(1_000)).unwrap()
 }
+
+/// GPT-6.2 Sol and GPT-6.3 Astra take function tools only on the Responses API: a Responses
+/// caller is relayed with them, while a call that would reach the model as chat completions
+/// with function tools is refused before anything is sent, and a chat call without tools
+/// goes through.
+#[tokio::test]
+async fn function_tools_for_a_responses_only_model_need_the_responses_api() {
+    let w = setup().await;
+    let (_, providers) = w.gw.api("GET", "/providers", None).await;
+    let provider = |name: &str| {
+        providers["items"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let rates = json!({ "currency": "USD", "input": 2.0, "output": 10.0, "cache_read": 0.1 });
+    for (provider_name, model) in [("openai", "openai/sol"), ("compat", "compat/sol")] {
+        let id =
+            w.gw.draft_model(
+                &provider(provider_name),
+                model,
+                "gpt-6.2-sol",
+                json!({ "capability_preset": "openai-responses-tools" }),
+            )
+            .await;
+        let (st, v) = w.gw.api("PUT", &format!("/models/{id}/price"), Some(rates.clone())).await;
+        assert_eq!(st, 201, "{v}");
+        w.gw.activate(&id).await;
+        w.gw.create(&format!("/orgs/{}/grants", w.fx.org), json!({ "model_id": id })).await;
+    }
+    let refused = |r: &Reply| {
+        assert_eq!(r.status, 400, "{}", r.text);
+        // Each interface spells the error its own way; every one names the way to the tools.
+        let v = r.json();
+        assert!(v["error"]["message"].as_str().unwrap().contains("only on the Responses API (/v1/responses)"), "{v}");
+    };
+
+    // The Responses API, relayed: the tools go along.
+    let tools =
+        json!([{ "type": "function", "name": "weather", "parameters": { "type": "object", "properties": {} } }]);
+    let r = post(&w, json!({ "model": "openai/sol", "input": "Bern?", "tools": tools })).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(w.sent("/v1/responses")[0]["tools"][0]["name"], "weather");
+
+    // The same Responses call at a chat-completions provider would be translated: refused.
+    refused(&post(&w, json!({ "model": "compat/sol", "input": "Bern?", "tools": tools })).await);
+
+    // Chat completions and Anthropic's Messages reach it as chat completions: refused.
+    let call = |path: &str, body: Value| {
+        let req = w.gw.http.post(format!("{}{path}", w.gw.data)).bearer_auth(&w.fx.key);
+        let req = if path == "/v1/messages" { req.header("anthropic-version", "2023-06-01") } else { req };
+        async move {
+            let r = req.json(&body).send().await.unwrap();
+            Reply { status: r.status().as_u16(), text: r.text().await.unwrap() }
+        }
+    };
+    let chat_tools = json!([{ "type": "function", "function": { "name": "weather", "parameters": { "type": "object", "properties": {} } } }]);
+    let user = json!([{ "role": "user", "content": "Bern?" }]);
+    refused(
+        &call("/v1/chat/completions", json!({ "model": "openai/sol", "messages": user, "tools": chat_tools })).await,
+    );
+    let claude_tools = json!([{ "name": "weather", "input_schema": { "type": "object", "properties": {} } }]);
+    refused(
+        &call(
+            "/v1/messages",
+            json!({ "model": "openai/sol", "max_tokens": 64, "messages": user, "tools": claude_tools }),
+        )
+        .await,
+    );
+    assert!(w.sent("/v1/chat/completions").is_empty(), "nothing refused reached the provider");
+
+    // Without tools, chat completions is served.
+    let r = call("/v1/chat/completions", json!({ "model": "openai/sol", "messages": user })).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(w.sent("/v1/chat/completions")[0]["model"], "gpt-6.2-sol");
+}

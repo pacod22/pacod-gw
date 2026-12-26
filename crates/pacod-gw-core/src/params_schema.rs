@@ -252,7 +252,8 @@ impl Accepted {
                 SchemaOutput::None
             },
             json_mode: caps.json_mode,
-            tools: caps.tools,
+            // Every interface this schema spells reaches such a model as chat completions.
+            tools: caps.tools && !caps.tools_responses_only,
             tool_choice_none: caps.tool_choice_none,
             tool_choice_forced: caps.tool_choice_forced,
             stop: !dropped("stop"),

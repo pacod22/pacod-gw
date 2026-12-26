@@ -231,6 +231,12 @@ pub(super) fn shape_same(
     if has_tools && !caps.tools {
         return Err(GwError::unsupported_feature(format!("the model \"{}\" does not take tools", model.name)));
     }
+    if has_tools && caps.tools_responses_only {
+        return Err(GwError::unsupported_feature(format!(
+            "the model \"{}\" takes function tools only on the Responses API (/v1/responses)",
+            model.name
+        )));
+    }
     if let Some(e) = top.get("tool_choice") {
         let raw = &bytes[e.value.clone()];
         let forced = e.kind == Kind::Object || raw == b"\"required\"";

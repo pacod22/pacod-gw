@@ -189,11 +189,11 @@ impl Flavour {
     pub fn models(self) -> Value {
         let ids: &[&str] = match self {
             Flavour::DeepSeek => &["deepseek-flash", "deepseek-v4-pro"],
-            Flavour::Glm => &["glm-5.3", "glm-4.7"],
+            Flavour::Glm => &["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-4.7"],
             Flavour::Kimi => &["kimi-k3", "kimi-k2.6"],
             // Gemini's compatible endpoint names models with the native prefix.
             Flavour::GeminiOpenai | Flavour::Gemini | Flavour::Vertex => {
-                &["models/gemini-3.8-flash", "models/gemini-3.5-flash-lite"]
+                &["models/gemini-4-neon", "models/gemini-3.8-flash", "models/gemini-3.5-flash-lite"]
             }
             Flavour::Ollama => &["qwen3:8b", "gpt-oss:20b"],
             Flavour::Xai => &["grok-4", "grok-3-mini"],

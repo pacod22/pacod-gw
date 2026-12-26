@@ -214,7 +214,7 @@ async fn discovery_reads_geminis_own_list() {
     loop {
         let (_, runs) = w.gw.api("GET", "/discovery/runs", None).await;
         if runs[0]["finished_at"].is_string() {
-            assert_eq!(runs[0]["result"]["gemini"]["listed"], 3, "two chat models and an embedding model: {runs}");
+            assert_eq!(runs[0]["result"]["gemini"]["listed"], 4, "three chat models and an embedding model: {runs}");
             break;
         }
         assert!(std::time::Instant::now() < deadline, "{runs}");
@@ -233,6 +233,13 @@ async fn discovery_reads_geminis_own_list() {
         (lite["suggested_kind"].as_str(), lite["suggested_preset"].as_str()),
         (Some("chat"), Some("gemini-3-flash-lite"))
     );
+    let neon = open
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["provider_id"] == w.provider.as_str() && p["upstream_id"] == "gemini-4-neon")
+        .expect("a Gemini 4 model is proposed");
+    assert_eq!(neon["suggested_preset"], "gemini-4");
     // The embedding model is proposed as one, from the methods Gemini lists for it.
     let embedding = open
         .as_array()
