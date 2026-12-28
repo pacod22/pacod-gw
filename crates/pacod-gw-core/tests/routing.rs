@@ -111,9 +111,8 @@ async fn a_failing_model_hands_the_call_to_the_next_in_its_dialect() {
     assert_eq!(e.status, "ok");
 
     // The call counts once, against the limits of the model that served it.
-    let (_, state) = s.gw.api("GET", &s.ws_path("/limit-state"), None).await;
+    let state = s.gw.wait_limit_used(&s.fx, "all", 1.0).await;
     let used = |name: &str| state.as_array().unwrap().iter().find(|l| l["name"] == name).map(|l| l["used"].clone());
-    assert_eq!(used("all"), Some(json!(1.0)));
     assert_eq!(used("only-m"), Some(json!(0.0)));
 
     // The outage the backup absorbed still shows.

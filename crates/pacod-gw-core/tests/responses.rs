@@ -340,7 +340,8 @@ fn turn(id: &str, ws: &str, previous: Option<&str>, end_user: &str, days: i64) -
 
 #[tokio::test]
 async fn stored_turns_are_walked_within_their_workspace_until_they_expire() {
-    let gw = TestGw::start(None).await;
+    // The gateway's own upkeep would remove what expired before the test does.
+    let gw = TestGw::start_on(&common::fresh_database().await, None, |b| b.upkeep_seconds = 3600).await;
     let store = gw.app.gw.objects.clone().unwrap();
     assert!(store.keeps_responses());
     let turns = [

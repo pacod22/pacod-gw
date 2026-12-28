@@ -136,14 +136,18 @@ async fn an_old_copy_of_the_roles_stops_management_calls() {
     let id = Id::start().await;
     let gw = id::gateway(&id, |b| {
         if let pacod_gw_core::bootstrap::AuthMode::Oidc(s) = &mut b.auth {
-            s.max_staleness_seconds = 1;
+            s.max_staleness_seconds = 3;
         }
     })
     .await;
     id.wait_for_gw_catalog().await;
-    id.account("ada@example.com").await;
+    let ada = id.account("ada@example.com").await;
     let ada_t = id.sign_in("ada@example.com").await["access_token"].as_str().unwrap().to_owned();
-    within(3, "the copy is current", async || call(&gw, &ada_t, "GET", "/session").await.0 == 200).await;
+    // The copy counts as current for three seconds after pacod-id's last answer, and without a
+    // change the next one comes after 25. Signing in may take longer than those three seconds, so
+    // the change that starts them comes after it.
+    id.bind(&ada, "gw.viewer", pacod_id_authz::ScopeRef::platform()).await;
+    within(10, "the copy is current", async || call(&gw, &ada_t, "GET", "/session").await.0 == 200).await;
     id.running.stop().await;
     within(10, "management answers 503 once the copy is old", async || {
         let (s, v) = call(&gw, &ada_t, "GET", "/session").await;

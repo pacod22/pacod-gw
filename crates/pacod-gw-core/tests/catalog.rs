@@ -135,6 +135,21 @@ async fn finished_runs(gw: &TestGw, job: &str) -> usize {
     runs(gw).await.iter().filter(|r| r["job"] == job && !r["finished_at"].is_null()).count()
 }
 
+/// Waits until the models file was read with a provider of `vendor` there. Not any reading will
+/// do: the one due at the start may have begun before the provider was made, and then recorded
+/// nothing of its vendor.
+async fn file_read_for(gw: &TestGw, vendor: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let all = runs(gw).await;
+        if all.iter().any(|r| r["job"] == "catalog_file" && r["result"]["listed"][vendor].is_u64()) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the models file was not read for {vendor}: {all:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Asks for a sync and waits for it.
 async fn sync(gw: &TestGw) -> Value {
     let known = finished_runs(gw, "catalog_sync").await;
@@ -387,10 +402,9 @@ async fn the_models_file_prices_a_new_draft_and_a_restart_does_not_undo_the_sync
         }
     };
     let gw = start(file.clone()).await;
-    let known = finished_runs(&gw, "catalog_file").await;
     let p = provider(&gw).await;
     // The provider makes the file due again; its reading records what it lists.
-    next_run(&gw, "catalog_file", known).await;
+    file_read_for(&gw, "openai").await;
     // A draft takes its price from the file at once, and can be activated.
     let a = gw.draft_model(&p, "openai/gpt-a", "gpt-a", json!({})).await;
     assert_eq!(price(&gw, &a).await, (3.0, 12.0));
@@ -536,15 +550,18 @@ async fn a_providers_price_factor_scales_its_list_prices_and_a_new_one_applies_a
 /// takes the factor as well.
 #[tokio::test]
 async fn the_models_file_and_an_upload_are_priced_at_the_providers_factor() {
-    let s = sources().await;
     let dir = temp_dir("factor");
     let file = dir.join("models.json");
     std::fs::write(&file, catalog(json!([entry("gpt-a", 3.0, 12.0, 200_000)])).to_string()).unwrap();
-    let gw = gateway(&s, Some(file)).await;
-    let known = finished_runs(&gw, "catalog_file").await;
+    // The provider and its factor are there before a gateway with the file starts: it reads the
+    // file once, and no later reading, which a change to the provider asks for, meets the upload.
+    let db = fresh_database().await;
+    let gw = TestGw::start_on(&db, None, |_| {}).await;
     let p = provider(&gw).await;
-    next_run(&gw, "catalog_file", known).await;
     set_factor(&gw, &p, json!(0.5)).await;
+    drop(gw);
+    let gw = TestGw::start_on(&db, None, |boot| boot.catalog.models_file = Some(file)).await;
+    next_run(&gw, "catalog_file", 0).await;
     let a = gw.draft_model(&p, "openai/gpt-a", "gpt-a", json!({})).await;
     assert_eq!(price(&gw, &a).await, (1.5, 6.0));
 
@@ -621,9 +638,8 @@ async fn the_source_file_reads_the_models_file_again_at_each_sync() {
     let file = dir.join("models.json");
     std::fs::write(&file, catalog(json!([entry("gpt-a", 3.0, 12.0, 200_000)])).to_string()).unwrap();
     let gw = gateway(&s, Some(file.clone())).await;
-    let known = finished_runs(&gw, "catalog_file").await;
     let p = provider(&gw).await;
-    next_run(&gw, "catalog_file", known).await;
+    file_read_for(&gw, "openai").await;
     let a = gw.draft_model(&p, "openai/gpt-a", "gpt-a", json!({})).await;
     assert_eq!(price(&gw, &a).await, (3.0, 12.0));
     set_job(&gw, json!({ "source": "file" })).await;
@@ -1148,13 +1164,17 @@ async fn activating_a_model_prices_it_from_what_the_source_said_or_asks_for_a_sy
     let s = sources().await;
     *s.catalog.lock().unwrap() = catalog(json!([entry("later", 1.5, 6.0, 128_000)]));
     let db = fresh_database().await;
+    // The provider is there before a gateway that syncs on schedule starts: a sync records what
+    // the source says of the vendors it finds, and the next one is a day away.
+    let gw = TestGw::start_on(&db, None, |_| {}).await;
+    let p = provider(&gw).await;
+    drop(gw);
     let gw = TestGw::start_on(&db, None, |boot| {
         boot.scheduled_catalog = true;
         boot.catalog.aggregator = Some(AggregatorLink { url: s.url.clone(), token: Some(TOKEN.into()) });
         boot.catalog.seed = CatalogSeed { source: Some(CatalogSource::PacodAggregator), ..Default::default() };
     })
     .await;
-    let p = provider(&gw).await;
     // The first scheduled sync: it lists a model the repository does not have yet.
     next_run(&gw, "catalog_sync", 0).await;
 

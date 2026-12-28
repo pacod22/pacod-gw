@@ -884,7 +884,10 @@ pub async fn upkeep(st: &AdminState) {
     // A disabled server keeps what was seen of it; a deleted one does not.
     if runs.iter().any(|r| !active.contains(&r.owner_id)) {
         let Ok(mut tx) = st.store.begin().await else { return };
-        let Ok(rows) = tx.list(ToolServer::KIND, None).await else { return };
+        // Remote agents' probes are in the same table.
+        let Ok(mut rows) = tx.list(ToolServer::KIND, None).await else { return };
+        let Ok(agents) = tx.list(crate::model::RemoteAgent::KIND, None).await else { return };
+        rows.extend(agents);
         drop(tx);
         for r in runs.iter().filter(|r| rows.iter().all(|row| row.id != r.owner_id)) {
             if let Err(e) = st.store.probes_forget(&r.owner_id).await {
