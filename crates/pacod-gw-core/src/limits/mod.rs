@@ -148,6 +148,10 @@ pub struct LimitEngine {
     to_load: Mutex<Vec<CellKey>>,
     /// Counts the synchronisation rounds, so that a caller can wait for the next one.
     rounds: watch::Sender<u64>,
+    /// Held for writing while a flush moves counts from memory to the stored totals, and for
+    /// reading while [`stored_state`](Self::stored_state) adds up the two. Counts moved between
+    /// its two reads would otherwise be in neither, or in both. No call waits for it.
+    moving: tokio::sync::RwLock<()>,
     /// No database behind it (`pacod-gw-lite`): nothing stored to read, so every counter
     /// starts out read. [`run_local`](Self::run_local) keeps it tidy.
     local: bool,
@@ -155,7 +159,13 @@ pub struct LimitEngine {
 
 impl Default for LimitEngine {
     fn default() -> Self {
-        Self { cells: Default::default(), to_load: Default::default(), rounds: watch::channel(0).0, local: false }
+        Self {
+            cells: Default::default(),
+            to_load: Default::default(),
+            rounds: watch::channel(0).0,
+            moving: Default::default(),
+            local: false,
+        }
     }
 }
 
@@ -430,6 +440,7 @@ impl LimitEngine {
         applicable: &[Applicable],
     ) -> Result<Vec<LimitState>, sqlx::Error> {
         let keys: Vec<CellKey> = applicable.iter().flat_map(|a| a.keys_needed().into_iter().map(|(k, _)| k)).collect();
+        let _still = self.moving.read().await;
         let stored = sync::load_rows(store, &keys).await?;
         Ok(state_by(applicable, |k| stored.get(k).copied().unwrap_or(0) + self.unwritten(k)))
     }

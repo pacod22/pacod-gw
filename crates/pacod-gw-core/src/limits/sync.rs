@@ -62,6 +62,7 @@ pub async fn load_rows(store: &Store, keys: &[CellKey]) -> Result<HashMap<CellKe
 impl LimitEngine {
     /// Adds this instance's increments to the stored totals and takes the new totals as base.
     pub async fn flush(&self, store: &Store) -> Result<usize, sqlx::Error> {
+        let _moving = self.moving.write().await;
         // Take what is pending. It keeps counting as `flushing` until the new total is in
         // `base`; if the write fails, it is put back.
         let taken: Vec<(CellKey, u64, i64)> = {
