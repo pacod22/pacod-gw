@@ -516,3 +516,29 @@ async fn a_change_reports_how_many_instances_applied_it() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
+
+/// The management API adds the stored total to what its instance has not written yet. Counts
+/// written while it reads are in one of the two: never in neither, never in both.
+#[tokio::test]
+async fn a_limits_state_is_exact_while_its_counts_are_written() {
+    use pacod_gw_core::limits::LimitEngine;
+    let gw = TestGw::start(None).await;
+    let fx = gw.fixture("openai", "http://127.0.0.1:9/v1").await;
+    gw.create(
+        &format!("/orgs/{}/workspaces/{}/limits", fx.org, fx.ws),
+        json!({ "name": "all", "subject": "workspace", "metric": "requests", "window": "lifetime", "amount": 1000.0 }),
+    )
+    .await;
+    let snap = gw.app.gw.config.snapshot();
+    let applicable = LimitEngine::scope_applicable(&snap.workspaces[&fx.ws], jiff::Timestamp::now());
+    assert_eq!(applicable.len(), 1);
+    // An engine of its own, which writes only when told to.
+    let engine = LimitEngine::new();
+    for n in 1..=200 {
+        engine.settle(&applicable, &Default::default(), None);
+        let (written, state) =
+            tokio::join!(engine.flush(&gw.app.store), engine.stored_state(&gw.app.store, &applicable));
+        written.unwrap();
+        assert_eq!(state.unwrap()[0].used, f64::from(n), "round {n}");
+    }
+}

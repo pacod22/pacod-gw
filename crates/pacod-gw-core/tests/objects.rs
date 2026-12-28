@@ -192,7 +192,9 @@ async fn batch_items_are_governed_and_accounted_one_event_each() {
         serde_json::from_slice(&mock.captured().into_iter().find(|c| c.path == path).unwrap().body).unwrap();
     assert_eq!(sent["requests"][0]["params"]["model"], "priced");
     // The limit is used up by the three items.
-    gw.wait_limit_used(&fx, "day", 3.0).await;
+    let (_, state) = gw.api("GET", &format!("/orgs/{}/workspaces/{}/limit-state", fx.org, fx.ws), None).await;
+    let used = state.as_array().unwrap().iter().find(|s| s["limit_id"] == limit.as_str()).unwrap()["used"].as_f64();
+    assert_eq!(used, Some(3.0), "{state}");
     gw.api("DELETE", &format!("{limits}/{limit}"), None).await;
 
     // Another workspace does not see it.

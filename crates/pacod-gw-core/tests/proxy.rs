@@ -728,7 +728,9 @@ async fn costs_are_converted_into_the_reporting_currency() {
     assert_eq!((e.currency.as_str(), e.reporting_currency.as_str()), ("EUR", "USD"));
     assert!((e.cost_reporting.unwrap() - cost * 2.0).abs() < 1e-12, "{e:?}");
     // The spend limit counts in the reporting currency.
-    gw.wait_limit_used(&fx, "spend", cost * 2.0).await;
+    let (_, state) = gw.api("GET", &format!("/orgs/{}/workspaces/{}/limit-state", fx.org, fx.ws), None).await;
+    let used = state.as_array().unwrap().iter().find(|s| s["name"] == "spend").unwrap()["used"].as_f64().unwrap();
+    assert!((used - cost * 2.0).abs() < 1e-6, "{state}");
     // The console is told the currency.
     assert_eq!(gw.api("GET", "/session", None).await.1["reporting_currency"], "USD");
 
