@@ -251,3 +251,17 @@ async fn a_stream_is_relayed_with_its_ids_rewritten_and_a_changed_card_is_held()
     assert_eq!((r.verdict.as_str(), r.status.as_str(), r.protocol_version.as_str()), ("allowed", "ok", "1.0"));
     assert!(r.pin_hash.starts_with("sha256:") && r.arguments_hmac.starts_with("hmac1:"), "{r:?}");
 }
+
+/// What a probe saw of an agent stays until the next one is due, hours later: the upkeep of the
+/// tool servers, which forgets deleted ones, leaves it alone.
+#[tokio::test]
+async fn upkeep_keeps_what_a_probe_saw_of_an_agent() {
+    let s = setup().await;
+    let (_, before) = s.gw.api("GET", &format!("{}/card", s.base), None).await;
+    assert_eq!(before["seen"]["hash"], before["pin"]["hash"], "{before}");
+    // Three rounds of upkeep.
+    tokio::time::sleep(std::time::Duration::from_millis(3500)).await;
+    let (_, after) = s.gw.api("GET", &format!("{}/card", s.base), None).await;
+    assert_eq!(after["probe"]["probed_at"], before["probe"]["probed_at"], "probed again: {after}");
+    assert_eq!(after["seen"]["first_seen"], before["seen"]["first_seen"], "forgotten: {after}");
+}
