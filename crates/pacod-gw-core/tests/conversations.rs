@@ -259,7 +259,8 @@ async fn a_conversation_stays_in_its_workspace_and_is_asked_for() {
 #[tokio::test]
 async fn a_conversation_expires_its_retention_after_its_last_turn() {
     use pacod_gw_core::store::conversations::{Conversation, ConversationItem};
-    let gw = TestGw::start(None).await;
+    // The gateway's own upkeep would remove what expired before the test does.
+    let gw = TestGw::start_on(&common::fresh_database().await, None, |b| b.upkeep_seconds = 3600).await;
     let store = gw.app.gw.objects.clone().unwrap();
     let now = jiff::Timestamp::now();
     let conversation = |id: &str, days: i64| Conversation {
