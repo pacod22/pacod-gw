@@ -229,6 +229,12 @@ impl IngestSink {
         self.wait_events_that(n, |e| e.status == "ok").await
     }
 
+    /// Waits for the event of the call with this request id (`x-gw-request-id`).
+    pub async fn wait_event(&self, request_id: &str) -> UsageEvent {
+        let id = request_id.trim_start_matches("gw_");
+        self.wait_events_that(1, |e| e.id.simple().to_string() == id).await.remove(0)
+    }
+
     async fn wait_events_that(&self, n: usize, wanted: impl Fn(&UsageEvent) -> bool) -> Vec<UsageEvent> {
         let start = Instant::now();
         loop {
