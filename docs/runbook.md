@@ -2966,15 +2966,29 @@ with the password `correct horse battery`.
 
 | Target | What it does |
 |---|---|
-| `make test` | The Rust tests. They need `make test-services`. |
+| `make test` | The Rust tests. They need `make test-services`. `TEST_ARGS=--no-fail-fast` runs all of them when one crate fails. |
 | `make verify` | Every check before a commit: formatting, lints, every test of the Rust workspace, the console and the tester, and the OpenAPI drift check. |
-| `make deploy-check` | Static checks of `deploy/`, `platform/` and `.github/`: compose files, Caddyfiles with the gateway's Caddy fragment, Prometheus configuration with its scrape fragment, and rules, the collector, shell scripts, the Helm chart, workflows. Starts no service. |
+| `make deploy-check` | Static checks of `deploy/`, `platform/` and `.github/`: compose files, Caddyfiles with the gateway's Caddy fragment, Prometheus configuration with its scrape fragment, and rules, the collector, shell scripts, the Helm chart, workflows, and that the images build with the Rust version of `rust-toolchain.toml`. Starts no service. |
 | `make lint`, `make fmt` | Lints, or formats, the Rust code, the console and the tester. |
 | `make openapi` | Writes the OpenAPI document and the console's generated client after a change to the management API. `make openapi-check` fails when they are out of date. |
 | `make helm-rules` | Copies the alert rules into the Helm chart after a change to them. |
 | `make helm-deps` | Packages the vendored pacod-id chart into the gateway's chart (`charts/`) after `vendor/pacod-id` changed. |
 | `make tester-test` | The tester's lint, format check and tests. |
+| `make images-check` | After `make images`, with the same `VERSION`: no image runs as root, and pacod-id reads the stack's configuration. |
 | `make deny` | Licences, banned crates, sources and advisories of the Rust dependencies, by `deny.toml`. Needs `cargo install cargo-deny --locked`. |
+
+GitHub Actions runs the same targets on every push to `main` or to a branch named `ci/<anything>`,
+on every pull request, and by hand. It publishes nothing and holds no secret.
+
+| Workflow | What it runs |
+|---|---|
+| `.github/workflows/ci.yml` | What `make verify` checks, `make deploy-check`, `make deny` without the advisories, `make images` with `make images-check`, then `make lite-dev-up` and `make lite-smoke`. |
+| `.github/workflows/audit.yml` | The advisories: `cargo deny check advisories`, and `npm audit` for the console's packages that reach the image. Weekly, when a lock file or `deny.toml` changes, and by hand. Red means that a dependency needs an update, not that the last change broke something. |
+
+CI does not cover the full stack (`make dev-up`, `make smoke-mock`), the real providers
+(`make smoke-live`, `make lite-live`), or gw-broker against a real pacod-broker:
+`crates/pacod-gw-broker/tests/bridge.rs` passes without testing anything unless `BROKER_BIN`
+names a pacod-broker program. Run these by hand before a release.
 
 ### Against a running stack
 

@@ -49,7 +49,7 @@ without a database.
 ```sh
 make test-services   # PostgreSQL (25433), ClickHouse (28123), Valkey (26379) for the tests
 make verify          # every check before a commit: fmt, clippy -D warnings, all tests, OpenAPI and authz drift, console, tester
-make deploy-check    # static checks of deploy/
+make deploy-check    # static checks of deploy/ and the workflows
 
 make dev-up          # the full stack from the working tree, with the mock provider
 make urls            # the running stack's addresses and settings; up and dev-up (and scale, hub) end with it
@@ -106,6 +106,10 @@ compare `docker exec pgw-test-pg date -u` with the host clock before suspecting 
 - **Minimal gateway variables.** A new variable goes into `config.rs` (or is rejected as
   unknown) and into `deploy/lite/.env.example`; a test checks that the two agree.
 - **Dependencies.** `deny.toml` allows registry sources only; `cargo deny --locked check`.
+- **CI.** `.github/workflows/ci.yml` calls Makefile targets and scripts: change the target, not a
+  copy of its commands in the workflow. Pushing a branch `ci/<anything>` runs it. Advisories are in
+  `audit.yml`. The Rust version is in `rust-toolchain.toml` and, the same, in
+  `deploy/docker/rust.Dockerfile`.
 - **Code style.** `rustfmt.toml` (120 columns). Comments say why, in full sentences.
 - **Documentation** is British English (organisation, behaviour), with short declarative
   sentences, tables, and numbered sections in the long documents. Keep the runbook, the

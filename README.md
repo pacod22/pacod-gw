@@ -1,5 +1,7 @@
 # pacod-gw
 
+[![CI](https://github.com/pacod22/pacod-gw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pacod22/pacod-gw/actions/workflows/ci.yml)
+
 An AI gateway: a Rust core with a proxy mode and a managed mode, an analytics service on
 ClickHouse, a daily sync of model data and prices, a SvelteKit console, and the deployment files
 to run them. The same core also

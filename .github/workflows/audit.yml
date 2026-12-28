@@ -1,0 +1,52 @@
+name: Dependency audit
+
+# Published advisories against the locked dependencies. Apart from ci.yml, because an advisory
+# appears without a change to this repository: red here means "update a dependency", not "the
+# last change broke something".
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main, "ci/**"]
+    paths: &paths
+      - Cargo.lock
+      - deny.toml
+      - ui/package-lock.json
+      - .github/workflows/audit.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust crates (RustSec)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-deny@0.20.2
+      - run: cargo deny --locked check advisories
+
+  console:
+    name: Console packages that reach the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Reads the lock file only, so it needs neither "npm ci" nor the image's version of Node.
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: ui
