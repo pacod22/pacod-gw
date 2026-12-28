@@ -308,6 +308,24 @@ impl TestGw {
         }
     }
 
+    /// Waits until the limit called `name` reads as used up to `used`, and returns the state of
+    /// the workspace's limits. The state is the stored total and what is not written yet, read one
+    /// after the other: while a write is under way between the two it can show too little.
+    pub async fn wait_limit_used(&self, fx: &Fixture, name: &str, used: f64) -> Value {
+        let path = format!("/orgs/{}/workspaces/{}/limit-state", fx.org, fx.ws);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let (st, state) = self.api("GET", &path, None).await;
+            assert_eq!(st, 200, "{state}");
+            let shown = state.as_array().unwrap().iter().find(|s| s["name"] == name).and_then(|s| s["used"].as_f64());
+            if shown.is_some_and(|u| (u - used).abs() < 1e-6) {
+                return state;
+            }
+            assert!(Instant::now() < deadline, "the limit {name} does not read as {used} used: {state}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     pub async fn login(&self, email: &str, password: &str) -> String {
         let r = self
             .http
