@@ -550,7 +550,6 @@ async fn a_providers_price_factor_scales_its_list_prices_and_a_new_one_applies_a
 /// takes the factor as well.
 #[tokio::test]
 async fn the_models_file_and_an_upload_are_priced_at_the_providers_factor() {
-    let s = sources().await;
     let dir = temp_dir("factor");
     let file = dir.join("models.json");
     std::fs::write(&file, catalog(json!([entry("gpt-a", 3.0, 12.0, 200_000)])).to_string()).unwrap();
