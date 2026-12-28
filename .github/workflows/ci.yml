@@ -77,10 +77,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust-dev
+          # A failed test does not make the compiled crates worse.
+          cache-on-failure: "true"
       - name: PostgreSQL, ClickHouse and Valkey
         run: make test-services
       - name: Tests
-        run: make test TEST_ARGS="--locked --no-fail-fast"
+        # Named, bash also fails when the first command of a pipe does.
+        shell: bash
+        run: make test TEST_ARGS="--locked --no-fail-fast" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # On the run's page, which everybody can read; the whole log needs an account.
+      - name: Which tests failed, and why
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          df -h /
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/tests.log" > "$RUNNER_TEMP/plain.log"
+          grep -E '^test .* \.\.\. FAILED$|^error' "$RUNNER_TEMP/plain.log" | head -n 40 > "$RUNNER_TEMP/which" || true
+          grep -A 4 'panicked at' "$RUNNER_TEMP/plain.log" | cut -c 1-300 | head -n 80 > "$RUNNER_TEMP/why" || true
+          # One annotation holds several lines when their breaks are written as %0A.
+          for file in which why; do
+            sed 's/%/%25/g' "$RUNNER_TEMP/$file" | awk -v ORS='%0A' '{ print }' | sed "s/^/::error title=Tests ($file)::/"
+            echo
+          done
 
   # ---------------------------------------------------------------------------------------
   console:
