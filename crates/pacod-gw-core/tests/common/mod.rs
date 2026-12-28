@@ -221,9 +221,18 @@ impl IngestSink {
 
     /// Waits until at least `n` distinct events have arrived.
     pub async fn wait_events(&self, n: usize) -> Vec<UsageEvent> {
+        self.wait_events_that(n, |_| true).await
+    }
+
+    /// Waits until at least `n` events of successful calls have arrived, and returns only those.
+    pub async fn wait_ok_events(&self, n: usize) -> Vec<UsageEvent> {
+        self.wait_events_that(n, |e| e.status == "ok").await
+    }
+
+    async fn wait_events_that(&self, n: usize, wanted: impl Fn(&UsageEvent) -> bool) -> Vec<UsageEvent> {
         let start = Instant::now();
         loop {
-            let ev = self.events();
+            let ev: Vec<UsageEvent> = self.events().into_iter().filter(&wanted).collect();
             if ev.len() >= n {
                 return ev;
             }

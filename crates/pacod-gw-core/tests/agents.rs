@@ -76,8 +76,9 @@ async fn a_key_speaks_for_its_agents_and_no_other_key_does() {
     assert_eq!(chat(&s, &s.fx.key, "openai/m", None, None).await.0, 200, "no agent at all still passes");
 
     // The usage events carry the agent the gateway decided, not what a caller said.
-    let events = s.sink.wait_events(6).await;
-    let agents: Vec<&str> = events.iter().filter(|e| e.status == "ok").map(|e| e.agent_id.as_str()).collect();
+    // Refused calls have events as well, so the wait is for the five calls that passed.
+    let events = s.sink.wait_ok_events(5).await;
+    let agents: Vec<&str> = events.iter().map(|e| e.agent_id.as_str()).collect();
     assert_eq!(agents, ["planner", "planner", "triage", "free-label", ""], "{agents:?}");
 }
 
