@@ -434,6 +434,12 @@ async fn user_delete(
     let answer = call(&st, &p, Method::DELETE, &format!("/accounts/{}", urlencode(&id)), None, What::User).await?;
     written(&st, &answer).await;
     audit(&st, &p, "delete", "user", &id, json!({})).await;
+    // The entry above names the account, and pacod-id's word of the deletion may have been handled
+    // before it was written: nothing would remove the id from it any more. Forgetting twice is
+    // harmless.
+    if let Err(e) = st.store.forget_principal(&id).await {
+        tracing::error!(error = %e, "the audit entry of a deleted account still names it");
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
