@@ -343,7 +343,7 @@ async fn limits_errors_and_provider_tools_speak_anthropic() {
     assert!(r.json()["error"]["message"].as_str().unwrap().contains("\"mcp\""), "{}", r.text);
     assert_eq!(mock.captured().len(), 1, "refused before the provider");
 
-    let ev = sink.wait_events(6).await;
+    let ev = sink.wait_events(7).await;
     assert!(ev.iter().all(|e| e.interface == "anthropic"));
     assert_eq!(ev.iter().filter(|e| e.status == "rejected").count(), 3);
 }

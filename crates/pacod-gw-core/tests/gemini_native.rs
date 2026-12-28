@@ -110,13 +110,12 @@ async fn every_interface_reaches_geminis_own_api() {
         w.sent().1["generationConfig"]["thinkingConfig"],
         json!({ "thinkingLevel": "high", "includeThoughts": true })
     );
-    let e = w
-        .sink
-        .wait_events(3)
-        .await
-        .into_iter()
+    // The three calls, and the probe that activated the model.
+    let events = w.sink.wait_events(4).await;
+    let e = events
+        .iter()
         .find(|e| e.usage.reasoning_tokens > 0)
-        .expect("an event with reasoning");
+        .unwrap_or_else(|| panic!("no event with reasoning: {events:#?}"));
     assert!(e.usage.output_tokens > e.usage.reasoning_tokens, "{:?}", e.usage);
 }
 

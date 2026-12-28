@@ -1,0 +1,187 @@
+name: CI
+
+# What a change must pass. The jobs call the Makefile's targets, so CI and a local run check the
+# same thing (docs/runbook.md, section 15). Advisories of dependencies appear without a change
+# to the code, so they are in audit.yml and never turn this workflow red.
+#
+# Actions are pinned to a commit; the comment names the release. The versions of Rust, Node and
+# uv come from the files that build the images.
+
+on:
+  push:
+    # ci/<anything> checks a branch without a pull request.
+    branches: [main, "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # The core alone has more than 50 test binaries, and on Linux each one carries its debug
+  # information: line numbers are enough for a backtrace and keep the runner's disk free.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  # ---------------------------------------------------------------------------------------
+  rust-lint:
+    name: Rust (format, lints, OpenAPI, licences)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, as rust-toolchain.toml says
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-deny@0.20.2
+      - name: Licences, banned crates and sources (deny.toml)
+        run: cargo deny --locked check bans licenses sources
+      - name: Node version of the console's image
+        id: node
+        run: echo "version=$(sed -n 's/^ARG NODE_VERSION=//p' deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      - name: The OpenAPI document and the console's client match the core
+        run: make openapi-check
+
+  # ---------------------------------------------------------------------------------------
+  rust-test:
+    name: Rust (tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, as rust-toolchain.toml says
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-dev
+          # A failed test does not make the compiled crates worse.
+          cache-on-failure: "true"
+      - name: PostgreSQL, ClickHouse and Valkey
+        run: make test-services
+      - name: Tests
+        # Named, bash also fails when the first command of a pipe does.
+        shell: bash
+        run: make test TEST_ARGS="--locked --no-fail-fast" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # On the run's page, which everybody can read; the whole log needs an account.
+      - name: Which tests failed, and why
+        if: failure()
+        run: |
+          [ -f "$RUNNER_TEMP/tests.log" ] || exit 0
+          df -h /
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/tests.log" > "$RUNNER_TEMP/plain.log"
+          grep -E '^test .* \.\.\. FAILED$|^error' "$RUNNER_TEMP/plain.log" | head -n 40 > "$RUNNER_TEMP/which" || true
+          grep -A 4 'panicked at' "$RUNNER_TEMP/plain.log" | cut -c 1-300 | head -n 80 > "$RUNNER_TEMP/why" || true
+          # One annotation holds several lines when their breaks are written as %0A.
+          for file in which why; do
+            sed 's/%/%25/g' "$RUNNER_TEMP/$file" | awk -v ORS='%0A' '{ print }' | sed "s/^/::error title=Tests ($file)::/"
+            echo
+          done
+
+  # ---------------------------------------------------------------------------------------
+  console:
+    name: Console (lint, types, tests, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node version of the console's image
+        id: node
+        run: echo "version=$(sed -n 's/^ARG NODE_VERSION=//p' ../deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: The rules module matches authz/gw.yaml
+        run: make authz-check
+        working-directory: .
+
+  # ---------------------------------------------------------------------------------------
+  tester:
+    name: Tester (lint, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # pyproject.toml admits newer ones; the image has this one.
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: uv, at the version of the tester's image
+        run: pipx install "uv==$(sed -n 's/^ARG UV_VERSION=//p' deploy/docker/tester.Dockerfile)"
+      - run: make tester-test
+
+  # ---------------------------------------------------------------------------------------
+  deploy:
+    name: Deployment files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make deploy-check
+
+  # ---------------------------------------------------------------------------------------
+  images:
+    name: Images (build, minimal gateway end to end)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without a cache between runs: the third-party crates are compiled once for the six Rust
+      # images, in about three minutes, and a cache of them would save less than it costs.
+      - name: Build every image
+        run: make images VERSION=dev
+      - name: No image runs as root, and pacod-id reads the stack's configuration
+        run: make images-check VERSION=dev
+      - name: Rust, as rust-toolchain.toml says
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The tests' cache, which holds what the smoke test's program needs.
+          shared-key: rust-dev
+          save-if: "false"
+      - name: The minimal gateway starts
+        run: make lite-dev-up
+      - name: Calls through it, and its log
+        run: make lite-smoke
+      - name: Logs of the minimal gateway
+        if: failure()
+        run: docker compose -p pacod-gw-lite-dev logs --no-color --tail 200

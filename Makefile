@@ -1,5 +1,5 @@
 .PHONY: network build check test fmt lint run-core run-analytics run-broker ui-dev ui-build up down \
-	dev-up dev-down images deploy-check openapi openapi-check helm-deps helm-rules backup \
+	dev-up dev-down images images-check id-config-check deploy-check openapi openapi-check helm-deps helm-rules backup \
 	verify test-services smoke-mock smoke-live record-fixtures load tester-test run-tester \
 	scale-up scale-down dev-scale-up dev-scale-down node-dev-up node-dev-down \
 	hub-up hub-down node-up node-down deny \
@@ -61,6 +61,7 @@ OTELCOL_IMAGE := otel/opentelemetry-collector:0.162.0
 HELM_IMAGE := alpine/helm:4.3.0
 KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0
 SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
+ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
 CHART := deploy/helm/pacod-gw
 
 # The shared networks every pacod stack joins; created once, kept by "down". pacod-admin-net
@@ -85,9 +86,10 @@ test-services:
 	scripts/test-services.sh
 
 # The Rust tests need "make test-services" (or GW_TEST_DATABASE_URL and GW_TEST_CLICKHOUSE_URL
-# pointing at servers of your own).
+# pointing at servers of your own). TEST_ARGS adds options, e.g. "--no-fail-fast", without which
+# cargo stops at the first crate that fails.
 test:
-	GW_TEST_CLICKHOUSE_URL=$${GW_TEST_CLICKHOUSE_URL:-http://localhost:28123} cargo test --workspace
+	GW_TEST_CLICKHOUSE_URL=$${GW_TEST_CLICKHOUSE_URL:-http://localhost:28123} cargo test --workspace $(TEST_ARGS)
 
 # Every check before a commit, in one go: format, lints, all tests, the OpenAPI drift check, and the
 # console's lint, type check, tests and build.
@@ -294,6 +296,23 @@ images:
 	docker build -f deploy/docker/tester.Dockerfile -t pacod-gw-tester:$(VERSION) .
 	docker build -f vendor/pacod-id/deploy/docker/pacod-id.Dockerfile --target pacod-id -t pacod-id:$(VERSION) vendor/pacod-id
 
+# What only the built images show: none runs as root, and pacod-id reads the configuration the
+# stack gives it. After "make images", with the same VERSION.
+images-check:
+	@for image in pacod-gw-core pacod-gw-analytics pacod-gw-broker pacod-gw-lite pacod-gw-load-agent pacod-gw-mock pacod-gw-ui pacod-gw-tester pacod-id; do \
+		user="$$(docker image inspect --format '{{.Config.User}}' "$$image:$(VERSION)")" || exit 1; \
+		case "$$user" in ""|0|0:*|root|root:*) echo "$$image:$(VERSION) runs as root" >&2; exit 1;; esac; \
+		echo "$$image:$(VERSION) runs as $$user"; \
+	done
+	@$(MAKE) --no-print-directory id-config-check ID_IMAGE=pacod-id:$(VERSION)
+
+# The two pacod-id configurations of deploy/, read by pacod-id itself.
+ID_IMAGE ?= pacod-id:dev
+id-config-check:
+	docker run --rm -e PGW_ID_ISSUER=https://id.example.com -e PGW_CONSOLE_URL=https://console.example.com \
+		-v "$(CURDIR)/deploy/pacod-id/pacod-id.toml:/etc/pacod-id/pacod-id.toml:ro" $(ID_IMAGE) check-config
+	docker run --rm -v "$(CURDIR)/deploy/pacod-id/pacod-id.dev.toml:/etc/pacod-id/pacod-id.toml:ro" $(ID_IMAGE) check-config
+
 # Licences, banned crates, sources and advisories of the Rust dependencies (deny.toml).
 # Needs cargo-deny: cargo install cargo-deny --locked
 deny:
@@ -346,9 +365,16 @@ helm-rules:
 backup:
 	deploy/scripts/backup.sh
 
-# Static checks of everything in deploy/. Starts no service. Needs Docker and
+# Static checks of deploy/, platform/ and .github/. Starts no service. Needs Docker and
 # python3; every other tool runs from its pinned image.
 deploy-check:
+	@echo "== the images build with the Rust version of rust-toolchain.toml"
+	@toolchain="$$(sed -n 's/^channel = "\(.*\)"$$/\1/p' rust-toolchain.toml)" && \
+		image="$$(sed -n 's/^ARG RUST_VERSION=//p' deploy/docker/rust.Dockerfile)" && \
+		if [ -z "$$toolchain" ] || [ "$$toolchain" != "$$image" ]; then \
+			echo "rust-toolchain.toml has '$$toolchain', rust.Dockerfile has '$$image'" >&2; exit 1; fi
+	@echo "== workflows"
+	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color
 	@echo "== compose files"
 	$(COMPOSE) config --quiet
 	$(COMPOSE_DEV) config --quiet
@@ -383,11 +409,8 @@ deploy-check:
 		-e GW_API_SITE="http://:8088 api.localhost" -e GW_CONSOLE_SITE="http://:13000 console.localhost" \
 		-e "GW_API_EXTRA=import gw_admin_api" $(CADDY_IMAGE) caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 	@echo "== pacod-id configuration (with the image make dev-up builds; skipped without it)"
-	@if docker image inspect pacod-id:dev >/dev/null 2>&1; then \
-		docker run --rm -e PGW_ID_ISSUER=https://id.example.com -e PGW_CONSOLE_URL=https://console.example.com \
-			-v "$(CURDIR)/deploy/pacod-id/pacod-id.toml:/etc/pacod-id/pacod-id.toml:ro" pacod-id:dev check-config && \
-		docker run --rm -v "$(CURDIR)/deploy/pacod-id/pacod-id.dev.toml:/etc/pacod-id/pacod-id.toml:ro" pacod-id:dev check-config; \
-	else echo "skipped: no pacod-id:dev image"; fi
+	@if docker image inspect $(ID_IMAGE) >/dev/null 2>&1; then $(MAKE) --no-print-directory id-config-check; \
+	else echo "skipped: no $(ID_IMAGE) image"; fi
 	@echo "== Prometheus configuration, alert rules and their tests"
 	docker run --rm -v "$(CURDIR)/deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" -v "$(CURDIR)/deploy/prometheus/rules:/etc/prometheus/rules:ro" \
 		-v "$(CURDIR)/platform/prometheus:/etc/prometheus/scrape.d:ro" -v "$(CURDIR)/deploy/prometheus/targets:/etc/prometheus/gw-targets:ro" \

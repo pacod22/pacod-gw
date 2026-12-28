@@ -133,10 +133,8 @@ impl World {
         events
     }
 
-    async fn event(&self, reply: &Reply, n: usize) -> pacod_gw_events::UsageEvent {
-        let id = reply.header("x-gw-request-id").trim_start_matches("gw_").to_owned();
-        let events = self.sink.wait_events(n).await;
-        events.into_iter().find(|e| e.id.simple().to_string() == id).expect("the call's event")
+    async fn event(&self, reply: &Reply) -> pacod_gw_events::UsageEvent {
+        self.sink.wait_event(reply.header("x-gw-request-id")).await
     }
 }
 
@@ -233,13 +231,13 @@ async fn a_repeated_deterministic_call_is_answered_from_the_cache() {
     assert_eq!(second.json()["usage"]["cost"]["amount"], json!(0.0), "a hit costs nothing");
     assert_eq!(w.asked("/chat/completions"), 1, "the provider was asked once");
 
-    let e = w.event(&second, 2).await;
+    let e = w.event(&second).await;
     assert_eq!((e.cache.as_str(), e.usage_source.as_str(), e.status.as_str()), ("hit", "cache", "ok"));
     assert_eq!((e.attempts, e.cost, e.usage.output_tokens), (0, Some(0.0), 0));
     assert!(e.cache_saved_cost.is_some_and(|c| c > 0.0), "what the answer would have cost: {:?}", e.cache_saved_cost);
     // The price is in the reporting currency: converted as it is.
     assert_eq!(e.cache_saved_cost_reporting, e.cache_saved_cost);
-    let first_event = w.event(&first, 2).await;
+    let first_event = w.event(&first).await;
     assert_eq!(first_event.cache, "miss");
     assert!(first_event.cost.is_some_and(|c| c > 0.0));
 
@@ -509,7 +507,7 @@ async fn shadow_records_what_it_would_have_answered() {
     let r = w.chat(&body).await;
     assert_eq!(r.header("x-gw-cache"), "would_hit");
     assert_eq!(w.asked("/chat/completions"), 2, "the provider answered all the same");
-    let e = w.event(&r, 2).await;
+    let e = w.event(&r).await;
     assert_eq!((e.cache.as_str(), e.usage_source.as_str()), ("would_hit", "provider"));
 }
 
