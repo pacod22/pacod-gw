@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Images for the Rust binaries of the workspace. Build from the repository root:
 #
@@ -25,16 +25,18 @@
 # The binaries are linked statically against musl and run on a distroless base without a
 # shell or a package manager. mimalloc (a workspace dependency) replaces the musl allocator.
 
-ARG RUST_VERSION=1.99.0
-ARG CARGO_CHEF_VERSION=0.1.78
-# The tag "nonroot" moves; the digest pins it. Refresh with:
-#   docker buildx imagetools inspect gcr.io/distroless/static-debian13:nonroot
-ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3
+# By digest; the tag is for the reader (pacod-stack's make pins-update renews them).
+ARG RUST_IMAGE=lukemathwalker/cargo-chef:0.1.78-rust-1.99.0-slim-trixie@sha256:bcda2cef02bedabfaf433379d82fecd02c0a428fb66fe28ab2d65c25c3db3b5e
+ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # ---------------------------------------------------------------------------------------------
 # Toolchain: Rust, cargo-chef and the musl target of the platform being built.
 # ---------------------------------------------------------------------------------------------
-FROM lukemathwalker/cargo-chef:${CARGO_CHEF_VERSION}-rust-${RUST_VERSION}-slim-trixie AS chef
+FROM ${RUST_IMAGE} AS chef
+
+# cargo auditable writes the list of crates into the program, where the scanner of the image's SBOM
+# finds it (pacod-stack's README, Publishing the images).
+RUN cargo install cargo-auditable --version 0.7.8 --locked
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends musl-tools \
@@ -86,7 +88,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin pacod-gw-core; \
+    cargo auditable build --release --locked --workspace --bin pacod-gw-core; \
     install -D "target/$(cat /rust-target)/release/pacod-gw-core" /out/pacod-gw-core; \
     mkdir -p /out/spool
 
@@ -95,7 +97,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin pacod-gw-analytics; \
+    cargo auditable build --release --locked --workspace --bin pacod-gw-analytics; \
     install -D "target/$(cat /rust-target)/release/pacod-gw-analytics" /out/pacod-gw-analytics
 
 FROM deps AS build-broker
@@ -103,7 +105,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin pacod-gw-broker; \
+    cargo auditable build --release --locked --workspace --bin pacod-gw-broker; \
     install -D "target/$(cat /rust-target)/release/pacod-gw-broker" /out/pacod-gw-broker
 
 FROM deps AS build-lite
@@ -111,7 +113,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin pacod-gw-lite; \
+    cargo auditable build --release --locked --workspace --bin pacod-gw-lite; \
     install -D "target/$(cat /rust-target)/release/pacod-gw-lite" /out/pacod-gw-lite; \
     mkdir -p /out/objects
 
@@ -120,7 +122,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin gw-mock; \
+    cargo auditable build --release --locked --workspace --bin gw-mock; \
     install -D "target/$(cat /rust-target)/release/gw-mock" /out/gw-mock
 
 FROM deps AS build-load-agent
@@ -128,7 +130,7 @@ COPY . .
 RUN --mount=type=cache,id=pacod-gw-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=pacod-gw-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     set -eu; \
-    cargo build --release --locked --workspace --bin pacod-gw-load-agent; \
+    cargo auditable build --release --locked --workspace --bin pacod-gw-load-agent; \
     install -D "target/$(cat /rust-target)/release/pacod-gw-load-agent" /out/pacod-gw-load-agent
 
 # ---------------------------------------------------------------------------------------------

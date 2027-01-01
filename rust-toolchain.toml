@@ -1,4 +1,4 @@
-# The Rust version of every build: this machine, CI, and the images (RUST_VERSION in
+# The Rust version of every build: this machine, CI, and the images (RUST_IMAGE in
 # deploy/docker/rust.Dockerfile; "make deploy-check" compares the two).
 [toolchain]
 channel = "1.99.0"
