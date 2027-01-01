@@ -7,6 +7,9 @@
 name = "gateway"
 issuer = "https://id.example.com"
 brand = "gateway"                     # gateway | cms | kb | shop | bazaar
+# A product without a brand here keeps one's colours under its own name and letters.
+# brand_name = "Books"
+# brand_monogram = "BK"
 locales = ["en", "bg", "de", "ru"]
 default_locale = "en"
 mail_locales = ["bg", "en"]           # every mail carries these languages, in this order
@@ -20,6 +23,10 @@ accounts_managed_by = ["gw.platform_admin"]
 # Sign-in with Google: the realm's own OAuth client, whose redirect URI is
 # <issuer>/federation/google/callback. Without this block, the button does not show.
 # google = { client_id = "1234-abc.apps.googleusercontent.com", secret_env = "PID_GOOGLE_SECRET_GATEWAY" }
+# The sender of this realm's mails, in place of PID_EMAIL_FROM_NAME and PID_EMAIL_FROM_ADDRESS.
+# Either may be set alone; the other stays the global one.
+# mail_from_name = "pacod-gw"
+# mail_from_address = "id@example.com"
 
 # The gateway console: a BFF that keeps a secret.
 [[client]]

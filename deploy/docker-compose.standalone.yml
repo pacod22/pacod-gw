@@ -154,7 +154,7 @@ services:
   # ------------------------------------------------------------------------------------------
   pacod-id:
     # Built from vendor/pacod-id and released with the gateway, under its version.
-    image: ${PGW_REGISTRY:-}pacod-id:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-id:${PGW_VERSION:-0.6.0}
     container_name: pacod-id
     <<: *locked-down
     restart: unless-stopped

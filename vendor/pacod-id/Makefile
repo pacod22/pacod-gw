@@ -82,8 +82,8 @@ measure:
 
 # The Helm chart: lint, then the rendered manifests against the Kubernetes schemas, with secrets
 # as files, as variables and from an existing Secret. Needs Docker only.
-HELM_IMAGE := alpine/helm:4.3.0
-KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0
+HELM_IMAGE := alpine/helm:4.3.0@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
+KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 chart-check:
 	docker run --rm -v "$(CURDIR)/deploy/helm:/charts:ro" -w /charts $(HELM_IMAGE) lint pacod-id -f pacod-id/ci/test-values.yaml --strict
 	for set in secrets.mount=true secrets.mount=false secrets.existingSecret=pid-secrets; do \

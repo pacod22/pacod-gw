@@ -189,7 +189,7 @@ services:
   # pacod-gw
   # ------------------------------------------------------------------------------------------
   pacod-gw:
-    image: ${PGW_REGISTRY:-}pacod-gw-core:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-core:${PGW_VERSION:-0.6.0}
     container_name: pacod-gw
     <<: *locked-down
     restart: unless-stopped
@@ -302,7 +302,7 @@ services:
         limits: { cpus: "2.0", memory: 1G }
 
   gw-analytics:
-    image: ${PGW_REGISTRY:-}pacod-gw-analytics:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-analytics:${PGW_VERSION:-0.6.0}
     container_name: gw-analytics
     <<: *locked-down
     restart: unless-stopped
@@ -340,7 +340,7 @@ services:
   # state, reports how the upstreams served (docs/runbook.md, "Broker"). Only with a broker, so
   # only with the profile: docker compose --profile broker up -d.
   gw-broker:
-    image: ${PGW_REGISTRY:-}pacod-gw-broker:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-broker:${PGW_VERSION:-0.6.0}
     container_name: gw-broker
     profiles: [broker]
     <<: *locked-down
@@ -379,7 +379,7 @@ services:
         limits: { cpus: "0.5", memory: 128M }
 
   gw-console:
-    image: ${PGW_REGISTRY:-}pacod-gw-ui:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-ui:${PGW_VERSION:-0.6.0}
     container_name: gw-console
     <<: *locked-down
     restart: unless-stopped
@@ -442,7 +442,7 @@ services:
   # pacod-id, a delegated grant of that session (its own client secret). Not published; the
   # console is its one client.
   gw-tester:
-    image: ${PGW_REGISTRY:-}pacod-gw-tester:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-tester:${PGW_VERSION:-0.6.0}
     container_name: gw-tester
     <<: *locked-down
     restart: unless-stopped

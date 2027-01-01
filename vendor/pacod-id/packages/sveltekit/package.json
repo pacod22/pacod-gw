@@ -1,6 +1,6 @@
 {
 	"name": "@pacod/id-sveltekit",
-	"version": "0.1.0",
+	"version": "0.6.0",
 	"description": "pacod-id for a SvelteKit 2 or 3 application's server: one Handle for sign-in, refresh, sign-out and back-channel logout, with sealed-cookie, Redis and memory sessions.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -21,7 +21,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@pacod/id-client": "0.1.0",
+		"@pacod/id-client": "0.6.0",
 		"jose": "^6.2.12"
 	},
 	"peerDependencies": {

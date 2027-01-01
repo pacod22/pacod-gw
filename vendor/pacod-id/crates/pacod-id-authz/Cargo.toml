@@ -1,7 +1,7 @@
 [package]
 name = "pacod-id-authz"
 description = "The rules engine of pacod-id: product manifests, scopes, bindings and their evaluation."
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"

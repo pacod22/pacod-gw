@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 scripts/test-services.sh >/dev/null
 docker rm -f pid-e2e-mail pid-e2e-kit3d >/dev/null 2>&1 || true
-docker run -d --name pid-e2e-mail -p 127.0.0.1:27325:1025 -p 127.0.0.1:27326:8025 axllent/mailpit:v1.27 >/dev/null
+docker run -d --name pid-e2e-mail -p 127.0.0.1:27325:1025 -p 127.0.0.1:27326:8025 axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68 >/dev/null
 docker exec pid-test-pg psql -U postgres -qc "DROP DATABASE IF EXISTS pid_e2e WITH (FORCE)" -c "CREATE DATABASE pid_e2e"
 rm -rf e2e/screenshots e2e/test-results
 
@@ -84,7 +84,7 @@ docker run -d --name pid-e2e-kit3d -p 127.0.0.1:27393:3000 \
   -e ID_ISSUER=http://id.gateway.e2e.test:27370 -e ID_INTERNAL_URL=http://host.docker.internal:27371 \
   -e ID_CLIENT_ID=demo-kit3d -e ID_CLIENT_SECRET=e2e-demo-client-secret-0123456789abcdef \
   -e APP_SESSION_SECRET=e2e-fixture-session-secret-0123456789 -e REFRESH_BEFORE=299 \
-  node:24-alpine node build >/dev/null
+  node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f node build >/dev/null
 for port in 27391 27392 27393; do
   for _ in $(seq 1 40); do
     curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" | grep -qE '^[23]' && break

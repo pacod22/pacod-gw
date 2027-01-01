@@ -1,6 +1,6 @@
 [project]
 name = "pacod-id"
-version = "0.1.0"
+version = "0.6.0"
 description = "What a Python product needs from pacod-id: the rules engine, token checks, FastAPI dependencies."
 license = "Apache-2.0"
 requires-python = ">=3.13"

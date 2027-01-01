@@ -4,7 +4,7 @@
 [package]
 name = "pacod-broker-index"
 description = "The broker's in-memory index and query engine: hard filters over posting lists, time resolution of prices and availability, text search, sorting within a kind with a score breakdown. Pure: no I/O."
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

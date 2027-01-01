@@ -1,7 +1,7 @@
 {
 	"name": "pacod-gw-ui",
 	"private": true,
-	"version": "0.0.1",
+	"version": "0.6.0",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
@@ -23,8 +23,8 @@
 		"@fontsource-variable/jetbrains-mono": "^5.3.0",
 		"@fontsource-variable/manrope": "^5.3.0",
 		"@lucide/svelte": "^1.52.0",
-		"@pacod/id-authz": "file:vendor/pacod-id-authz-0.1.0.tgz",
-		"@pacod/ui": "file:vendor/pacod-ui-0.1.0.tgz",
+		"@pacod/id-authz": "file:vendor/pacod-id-authz-0.6.0.tgz",
+		"@pacod/ui": "file:vendor/pacod-ui-0.6.0.tgz",
 		"@sveltejs/adapter-node": "^6.0.0",
 		"@sveltejs/kit": "^3.0.0",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
@@ -48,8 +48,8 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"dependencies": {
-		"@pacod/id-client": "file:vendor/pacod-id-client-0.1.0.tgz",
-		"@pacod/id-sveltekit": "file:vendor/pacod-id-sveltekit-0.1.0.tgz",
+		"@pacod/id-client": "file:vendor/pacod-id-client-0.6.0.tgz",
+		"@pacod/id-sveltekit": "file:vendor/pacod-id-sveltekit-0.6.0.tgz",
 		"chart.js": "^4.5.1",
 		"openapi-fetch": "^0.17.0"
 	},

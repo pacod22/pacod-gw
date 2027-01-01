@@ -29,8 +29,10 @@ for c in "${CRATES[@]}"; do paths+=("crates/$c"); done
 git -C "$SRC" archive "$COMMIT" LICENSE "${paths[@]}" | tar -x -C "$DEST"
 # The client's command line and the index's benchmark are not needed here.
 rm -rf "$DEST/crates/pacod-broker-client/src/bin" "$DEST/crates/pacod-broker-index/benches"
-sed -i -e '/^\[\[bin\]\]/,/^$/d' "$DEST/crates/pacod-broker-client/Cargo.toml"
-sed -i -e '/^\[\[bench\]\]/,$d' -e '/^\[dev-dependencies\]/,/^$/d' "$DEST/crates/pacod-broker-index/Cargo.toml"
+# With a suffix, which GNU's and macOS's sed both take.
+sed -i.bak -e '/^\[\[bin\]\]/,/^$/d' "$DEST/crates/pacod-broker-client/Cargo.toml"
+sed -i.bak -e '/^\[\[bench\]\]/,$d' -e '/^\[dev-dependencies\]/,/^$/d' "$DEST/crates/pacod-broker-index/Cargo.toml"
+rm "$DEST"/crates/*/Cargo.toml.bak
 cat >"$DEST/Cargo.toml" <<'TOML'
 # pacod-broker's client crates, vendored by scripts/vendor-pacod-broker.sh. Never edit them here:
 # change pacod-broker and vendor again. Each crate states its versions itself.

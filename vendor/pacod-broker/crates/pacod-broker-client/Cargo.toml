@@ -4,7 +4,7 @@
 [package]
 name = "pacod-broker-client"
 description = "Rust client of pacod-broker: a provider that announces and keeps its lease alive, a consumer that discovers, watches and reports; and broker-cli, the command line on top."
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

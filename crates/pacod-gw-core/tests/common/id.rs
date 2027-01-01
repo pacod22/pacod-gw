@@ -80,7 +80,8 @@ impl Id {
         boot.client_secrets.insert("pacod-gw-console".into(), CONSOLE_SECRET.into());
         boot.client_secrets.insert("pacod-gw-core".into(), CORE_SECRET.into());
         let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        boot.mail = Some(pacod_id::mail::Transport::Memory(sent.clone()));
+        let sender = "pacod-id <id@example.com>".parse().unwrap();
+        boot.mail = Some(pacod_id::mail::Transport::Memory(sent.clone(), sender));
         tweak(&mut boot);
         let running = pacod_id::start(boot, config, listeners).await.expect("pacod-id starts");
         Id {

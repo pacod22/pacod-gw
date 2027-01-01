@@ -1928,7 +1928,7 @@ checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 
 [[package]]
 name = "pacod-agg-catalog"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-broker-client"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1956,7 +1956,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-broker-index"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "pacod-broker-model",
@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-broker-model"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "hex",
  "jiff",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-analytics"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-bench-report"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "schemars",
@@ -2015,7 +2015,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-broker"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2036,7 +2036,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-core"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-dialects"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-events"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde",
@@ -2134,7 +2134,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-lite"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-load"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-logging"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde_json",
@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-plugin"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "futures-util",
  "pacod-gw-dialects",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-plugin-cache"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "pacod-gw-plugin",
  "ring",
@@ -2218,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-plugin-intent"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "fastrand",
  "pacod-gw-plugin",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-gw-testkit"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -2293,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-authz"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde-saphyr",
@@ -2303,7 +2303,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-client"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -2320,7 +2320,7 @@ dependencies = [
 
 [[package]]
 name = "pacod-id-jose"
-version = "0.1.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "ring",

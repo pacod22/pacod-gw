@@ -87,7 +87,7 @@ validated against the Kubernetes schemas, but it has not been installed on a clu
    ```yaml
    image:
      registry: registry.example.com/platform
-     tag: "0.1.0"
+     tag: "0.6.0"
    secrets:
      existingSecret: pacod-gw-secrets
    core:

@@ -20,6 +20,7 @@ use base64::engine::general_purpose::STANDARD;
 use crate::config::Realm;
 use crate::error::ApiError;
 use crate::http::Shared;
+use crate::mail::escape;
 use crate::oidc::{read_cookie, realm_by_host};
 
 /// Paths the pages never answer: the API keeps its JSON 404s.
@@ -154,11 +155,18 @@ fn page_response(st: &Shared, realm: &Realm, headers: &HeaderMap) -> Response {
         Some("dark") => " data-theme=\"dark\"",
         _ => "",
     };
+    // The realm's own name and monogram, where it has them. They are free text, unlike the brand:
+    // escaped, and filled in last, so that nothing in them is taken for a placeholder.
+    let own = [("data-brand-name", &realm.brand_name), ("data-brand-monogram", &realm.brand_monogram)]
+        .into_iter()
+        .filter_map(|(attribute, v)| Some(format!(" {attribute}=\"{}\"", escape(v.as_deref()?))))
+        .collect::<String>();
     let html = page
         .template
         .replacen("__PID_LANG__", &language(realm, headers), 1)
         .replacen("__PID_BRAND__", &realm.brand, 1)
-        .replacen("__PID_THEME__", theme, 1);
+        .replacen("__PID_THEME__", theme, 1)
+        .replacen("__PID_OWN__", &own, 1);
     let mut r = ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&page.csp) {

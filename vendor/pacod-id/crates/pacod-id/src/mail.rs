@@ -144,7 +144,8 @@ static PALETTES: LazyLock<HashMap<String, Palette>> = LazyLock::new(|| {
     out
 });
 
-fn escape(s: &str) -> String {
+/// `s` as text, or as a quoted attribute's value, in HTML.
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -186,7 +187,8 @@ pub fn render(template: Template, realm: &Realm, params: &BTreeMap<String, Strin
     };
     let palette = &PALETTES[realm.brand.as_str()];
     let brand_key = format!("mail_brand_{}", realm.brand);
-    let brands: Vec<String> = locales.iter().map(|l| message(l, &brand_key)).collect();
+    let brands: Vec<String> =
+        locales.iter().map(|l| realm.brand_name.clone().unwrap_or_else(|| message(l, &brand_key))).collect();
     let mut brand_names = brands.clone();
     brand_names.dedup();
     let key = |part: &str| format!("mail_{}_{part}", template.name());
@@ -275,23 +277,24 @@ pub fn render(template: Template, realm: &Realm, params: &BTreeMap<String, Strin
         surface = palette.surface,
         border = palette.border,
         accent = palette.accent,
-        monogram = escape(&palette.monogram),
+        monogram = escape(realm.brand_monogram.as_deref().unwrap_or(&palette.monogram)),
     );
     Rendered { subject, text, html }
 }
 
-/// How mail leaves: SMTP, or (in tests) a list in memory.
+/// How mail leaves: SMTP, or (in tests) a list in memory. Each holds the global sender
+/// (PID_EMAIL_FROM_*), which a realm may override ([`sender`]).
 #[derive(Clone)]
 pub enum Transport {
     Smtp(Box<(AsyncSmtpTransport<Tokio1Executor>, Mailbox)>),
-    Memory(Arc<Mutex<Vec<Sent>>>),
+    Memory(Arc<Mutex<Vec<Sent>>>, Mailbox),
 }
 
 impl std::fmt::Debug for Transport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Transport::Smtp(s) => write!(f, "Transport::Smtp({})", s.1),
-            Transport::Memory(_) => f.write_str("Transport::Memory"),
+            Transport::Memory(_, from) => write!(f, "Transport::Memory({from})"),
         }
     }
 }
@@ -299,6 +302,8 @@ impl std::fmt::Debug for Transport {
 /// A mail the memory transport kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
+    /// The sender, `Name <address>`.
+    pub from: String,
     pub to: String,
     pub template: String,
     pub mail: Rendered,
@@ -335,10 +340,19 @@ impl Transport {
         Ok(Transport::Smtp(Box::new((builder.build(), from))))
     }
 
-    async fn send(&self, to: &str, template: &str, mail: Rendered) -> anyhow::Result<()> {
+    /// The sender of the mails of a realm that names none.
+    pub fn default_from(&self) -> &Mailbox {
         match self {
-            Transport::Memory(sent) => {
+            Transport::Smtp(s) => &s.1,
+            Transport::Memory(_, from) => from,
+        }
+    }
+
+    async fn send(&self, from: Mailbox, to: &str, template: &str, mail: Rendered) -> anyhow::Result<()> {
+        match self {
+            Transport::Memory(sent, _) => {
                 sent.lock().expect("the mail list").push(Sent {
+                    from: from.to_string(),
                     to: to.to_owned(),
                     template: template.to_owned(),
                     mail,
@@ -346,17 +360,31 @@ impl Transport {
                 Ok(())
             }
             Transport::Smtp(smtp) => {
-                let (transport, from) = &**smtp;
-                let message = Message::builder()
-                    .from(from.clone())
-                    .to(to.parse().context("the recipient's address")?)
-                    .subject(mail.subject)
-                    .multipart(MultiPart::alternative_plain_html(mail.text, mail.html))?;
-                transport.send(message).await?;
+                let (transport, _) = &**smtp;
+                transport.send(smtp_message(from, to, mail)?).await?;
                 Ok(())
             }
         }
     }
+}
+
+/// The message SMTP carries: plain text and HTML.
+fn smtp_message(from: Mailbox, to: &str, mail: Rendered) -> anyhow::Result<Message> {
+    Ok(Message::builder()
+        .from(from)
+        .to(to.parse().context("the recipient's address")?)
+        .subject(mail.subject)
+        .multipart(MultiPart::alternative_plain_html(mail.text, mail.html))?)
+}
+
+/// The sender of a realm's mails: the realm's name and address where it sets them
+/// (`mail_from_name`, `mail_from_address`), the global ones where it does not.
+pub fn sender(realm: &Realm, global: &Mailbox) -> anyhow::Result<Mailbox> {
+    let email = match &realm.mail_from_address {
+        Some(a) => a.parse().with_context(|| format!("realm {}: mail_from_address", realm.name))?,
+        None => global.email.clone(),
+    };
+    Ok(Mailbox::new(realm.mail_from_name.clone().or_else(|| global.name.clone()), email))
 }
 
 /// Queues a mail. Its parameters are sealed, bound to the recipient.
@@ -387,7 +415,8 @@ pub async fn deliver_due(st: &Shared) -> anyhow::Result<usize> {
                 serde_json::from_slice(&envelope::open(&st.boot.keks, &row.to_address, &sealed)?)?;
             let realm = st.config.realms.get(&row.realm).context("the mail's realm is no longer configured")?;
             let template = Template::from_name(&row.template).context("unknown template")?;
-            transport.send(&row.to_address, &row.template, render(template, realm, &params)).await
+            let from = sender(realm, transport.default_from())?;
+            transport.send(from, &row.to_address, &row.template, render(template, realm, &params)).await
         }
         .await;
         match result {
@@ -490,6 +519,49 @@ mod tests {
         );
         assert!(m.subject.ends_with("— Базар · Bazaar"), "{}", m.subject);
         assert!(m.html.contains("#a2542a"), "Bazaar's deep ember");
+    }
+
+    #[test]
+    fn a_realms_own_name_and_monogram_take_the_brands_place() {
+        let mut r = realm("bazaar", &["bg", "en"]);
+        r.brand_name = Some("Books <& Co>".into());
+        r.brand_monogram = Some("BC".into());
+        let m = render(Template::VerifyEmail, &r, &params("https://id.example/verify-email?token=x"));
+        // One name for every language, once in the subject.
+        assert!(m.subject.ends_with("address — Books <& Co>"), "{}", m.subject);
+        assert!(m.html.contains("Books &lt;&amp; Co&gt;") && !m.html.contains("<& Co>"));
+        assert!(m.html.contains(">BC</span>") && m.html.contains("#a2542a"), "its mark in the brand's colours");
+        for (what, text) in [("text", &m.text), ("html", &m.html)] {
+            assert!(!text.contains("Bazaar") && !text.contains("Базар"), "the brand's name in the {what}");
+        }
+    }
+
+    #[test]
+    fn a_realm_overrides_the_sender_in_part_or_in_whole() {
+        let global: Mailbox = "pacod-id <id@example.com>".parse().unwrap();
+        let from = |name: Option<&str>, address: Option<&str>| {
+            let mut r = realm("bazaar", &["bg", "en"]);
+            r.mail_from_name = name.map(str::to_owned);
+            r.mail_from_address = address.map(str::to_owned);
+            sender(&r, &global).unwrap().to_string()
+        };
+        assert_eq!(from(None, None), "pacod-id <id@example.com>");
+        assert_eq!(from(Some("Bazaar"), None), "Bazaar <id@example.com>");
+        assert_eq!(from(None, Some("hello@bazaar.example")), "pacod-id <hello@bazaar.example>");
+        assert_eq!(from(Some("Базар"), Some("hello@bazaar.example")), "Базар <hello@bazaar.example>");
+    }
+
+    #[test]
+    fn a_realm_sender_in_cyrillic_is_encoded_in_the_header() {
+        let mut r = realm("bazaar", &["bg", "en"]);
+        r.mail_from_name = Some("Базар".into());
+        r.mail_from_address = Some("hello@bazaar.example".into());
+        let from = sender(&r, &"pacod-id <id@example.com>".parse().unwrap()).unwrap();
+        let mail = render(Template::VerifyEmail, &r, &params("https://id.bazaar.example/verify-email?token=x"));
+        let raw = String::from_utf8(smtp_message(from, "ada@example.com", mail).unwrap().formatted()).unwrap();
+        let header = raw.lines().find(|l| l.starts_with("From: ")).expect("a From header");
+        assert!(header.ends_with(" <hello@bazaar.example>") && header.contains("=?utf-8?b?"), "{header}");
+        assert!(header.is_ascii(), "{header}");
     }
 
     #[test]

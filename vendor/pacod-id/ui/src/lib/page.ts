@@ -3,9 +3,18 @@
 import type { Brand } from '@pacod/ui';
 
 /** The realm's brand: `data-brand` on the root element, set by the service. */
-export function brand(): Brand {
+function brand(): Brand {
 	const b = document.documentElement.dataset.brand;
 	return b === 'cms' || b === 'kb' || b === 'shop' || b === 'bazaar' ? b : 'gateway';
+}
+
+/**
+ * What the pages show of the realm: its brand, and the name and the monogram it has in place of
+ * the brand's own (`brand_name` and `brand_monogram` of the realm), as AuthCard takes them.
+ */
+export function look(): { brand: Brand; monogram?: string; wordmark?: string } {
+	const { brandName, brandMonogram } = document.documentElement.dataset;
+	return { brand: brand(), monogram: brandMonogram, wordmark: brandName };
 }
 
 /**

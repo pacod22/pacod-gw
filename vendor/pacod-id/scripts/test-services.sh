@@ -12,7 +12,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   else
     # Parallel tests run many queries at once: Docker's 64 MB of shared memory runs out.
     docker run -d --name "$NAME" --shm-size=256m -e POSTGRES_PASSWORD=test -e POSTGRES_DB=pid \
-      -p 127.0.0.1:25434:5432 postgres:18.6-alpine3.24 >/dev/null
+      -p 127.0.0.1:25434:5432 postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b >/dev/null
   fi
 fi
 
