@@ -306,6 +306,7 @@ Generate the secrets and paste each line over the empty one in `deploy/.env`:
 printf 'POSTGRES_PASSWORD=%s\n'      "$(openssl rand -hex 24)"
 printf 'GW_DB_PASSWORD=%s\n'         "$(openssl rand -hex 24)"
 printf 'CLICKHOUSE_PASSWORD=%s\n'    "$(openssl rand -hex 24)"
+printf 'PGW_VALKEY_PASSWORD=%s\n'    "$(openssl rand -hex 24)"
 printf 'PGW_KEK=%s\n'                "$(openssl rand -base64 32)"
 printf 'PGW_KEY_PEPPER=%s\n'         "$(openssl rand -base64 32)"
 printf 'PGW_INTERNAL_TOKEN=%s\n'     "$(openssl rand -hex 32)"
