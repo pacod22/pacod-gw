@@ -2978,8 +2978,8 @@ with the password `correct horse battery`.
 | `make images-check` | After `make images`, with the same `VERSION`: no image runs as root, and pacod-id reads the stack's configuration. |
 | `make deny` | Licences, banned crates, sources and advisories of the Rust dependencies, by `deny.toml`. Needs `cargo install cargo-deny --locked`. |
 
-GitHub Actions runs the same targets on every push to `main` or to a branch named `ci/<anything>`,
-on every pull request, and by hand. It publishes nothing and holds no secret.
+GitHub Actions runs the same targets on every push to `main`, to `development` or to a branch named
+`ci/<anything>`, on every pull request, and by hand. It publishes nothing and holds no secret.
 
 | Workflow | What it runs |
 |---|---|
