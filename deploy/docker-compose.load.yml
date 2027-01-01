@@ -46,7 +46,7 @@ services:
       PGW_EGRESS_ALLOW_PRIVATE: ${PGW_EGRESS_ALLOW_PRIVATE:-}
 
   gw-load-agent:
-    image: ${PGW_REGISTRY:-}pacod-gw-load-agent:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-load-agent:${PGW_VERSION:-0.6.0}
     container_name: gw-load-agent
     <<: *locked-down
     restart: unless-stopped
@@ -83,7 +83,7 @@ services:
         limits: { cpus: "2.0", memory: 512M }
 
   gw-load-mock:
-    image: ${PGW_REGISTRY:-}pacod-gw-mock:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-mock:${PGW_VERSION:-0.6.0}
     container_name: gw-load-mock
     <<: *locked-down
     restart: unless-stopped

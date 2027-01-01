@@ -4,7 +4,7 @@
 [package]
 name = "pacod-broker-model"
 description = "The broker's data model: provider profiles, inventories, resources, pricing and availability over time, reputation views. Pure: no I/O."
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

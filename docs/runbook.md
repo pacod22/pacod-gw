@@ -281,11 +281,11 @@ git clone <repository> pacod-gw && cd pacod-gw
 **Step 2. Get the images.** Either build them on the host:
 
 ```sh
-docker build -f deploy/docker/rust.Dockerfile --target core      -t pacod-gw-core:0.1.0 .
-docker build -f deploy/docker/rust.Dockerfile --target analytics -t pacod-gw-analytics:0.1.0 .
-docker build -f deploy/docker/ui.Dockerfile                      -t pacod-gw-ui:0.1.0 .
+docker build -f deploy/docker/rust.Dockerfile --target core      -t pacod-gw-core:0.6.0 .
+docker build -f deploy/docker/rust.Dockerfile --target analytics -t pacod-gw-analytics:0.6.0 .
+docker build -f deploy/docker/ui.Dockerfile                      -t pacod-gw-ui:0.6.0 .
 docker build -f vendor/pacod-id/deploy/docker/pacod-id.Dockerfile --target pacod-id \
-  -t pacod-id:0.1.0 vendor/pacod-id
+  -t pacod-id:0.6.0 vendor/pacod-id
 ```
 
 (`make images` runs these six commands and builds the tester's image and the others as well), or, if
@@ -2887,7 +2887,7 @@ with `npm ci` done once in `ui/`) and `uv` for the tester.
 
 | Target | What it does | Details |
 |---|---|---|
-| `make images` | Builds the nine images (the core, analytics, the broker, the console, the tester, the minimal gateway, the load agent, the mock provider of load tests and pacod-id), tagged `0.1.0`. `make images VERSION=0.2.0` builds another tag; it must equal `PGW_VERSION` in `deploy/.env`. | Section 4 |
+| `make images` | Builds the nine images (the core, analytics, the broker, the console, the tester, the minimal gateway, the load agent, the mock provider of load tests and pacod-id), tagged `0.6.0`. `make images VERSION=0.7.0` builds another tag; it must equal `PGW_VERSION` in `deploy/.env`. | Section 4 |
 | `make network` | Creates the shared network `pacod-net` once; every `up` target runs it first. | Section 19 |
 | `make up`, `make down` | Starts or stops the stack with one core: the app file and the standalone file. | Sections 1 and 4 |
 | `make scale-up`, `make scale-down` | The same with the management API on its own and two gateways. | Section 9 |

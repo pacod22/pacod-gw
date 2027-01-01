@@ -15,7 +15,7 @@
 	import { get, post } from '#lib/api.ts';
 	import { explain } from '#lib/errors.ts';
 	import type { Flow, Next } from '#lib/flow.ts';
-	import { brand, go } from '#lib/page.ts';
+	import { look, go } from '#lib/page.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { loadRealm } from '#lib/realm.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
@@ -102,7 +102,7 @@
 
 <svelte:head><title>{m.signup_title()}</title></svelte:head>
 
-<AuthCard title={view === 'sent' ? m.verify_wait_title() : m.signup_title()} brand={brand()}>
+<AuthCard title={view === 'sent' ? m.verify_wait_title() : m.signup_title()} {...look()}>
 	<div class="stack">
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if error}<Notice tone="error">{error}</Notice>{/if}

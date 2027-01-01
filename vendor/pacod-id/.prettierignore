@@ -8,6 +8,9 @@ build/
 target/
 python/
 
+# Written by every run of the browser tests (make e2e)
+e2e/test-results/
+
 # Hand-formatted: the docs, and the engine vectors (flow-style YAML, one check per line)
 docs/
 policy/

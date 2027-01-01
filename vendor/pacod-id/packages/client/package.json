@@ -1,6 +1,6 @@
 {
 	"name": "@pacod/id-client",
-	"version": "0.1.0",
+	"version": "0.6.0",
 	"description": "pacod-id for a Node backend: sign-in with PKCE, refresh behind a lock, sign-out, back-channel logout tokens and access token checks.",
 	"license": "Apache-2.0",
 	"type": "module",

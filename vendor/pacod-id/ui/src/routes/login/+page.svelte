@@ -15,7 +15,7 @@
 	import { get, post } from '#lib/api.ts';
 	import { explain, googleError } from '#lib/errors.ts';
 	import type { Flow, Next } from '#lib/flow.ts';
-	import { brand, go } from '#lib/page.ts';
+	import { look, go } from '#lib/page.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { loadRealm } from '#lib/realm.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
@@ -131,7 +131,7 @@
 
 <svelte:head><title>{title}</title></svelte:head>
 
-<AuthCard {title} brand={brand()} subtitle={view === 'password' ? m.login_subtitle() : undefined}>
+<AuthCard {title} {...look()} subtitle={view === 'password' ? m.login_subtitle() : undefined}>
 	<div class="stack">
 		{#if notice}<Notice tone="info">{notice}</Notice>{/if}
 		{#if error}<Notice tone="error">{error}</Notice>{/if}

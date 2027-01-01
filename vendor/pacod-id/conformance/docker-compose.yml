@@ -20,13 +20,13 @@ x-logging: &logging
 services:
   mongodb:
     logging: *logging
-    image: mongo:6.0.13
+    image: mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
     tmpfs:
       - /data/db
 
   server:
     logging: *logging
-    image: registry.gitlab.com/openid/conformance-suite:release-v5.3.2
+    image: registry.gitlab.com/openid/conformance-suite:release-v5.3.2@sha256:c795df1b151e0c2f2e40f17a2470991cc38bc91628449e9bb090e2372fe8b822
     environment:
       BASE_URL: https://localhost.emobix.co.uk:27443
       BASE_MTLS_URL: https://localhost.emobix.co.uk:8444
@@ -44,7 +44,7 @@ services:
   # works from every container.
   nginx:
     logging: *logging
-    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.2
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.2@sha256:607458218abb58204201e4d283af90177d6b542535a99a21041d399a1505a6a0
     volumes:
       - ./.work/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
@@ -58,7 +58,7 @@ services:
 
   postgres:
     logging: *logging
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     environment:
       POSTGRES_PASSWORD: oidf-test
       POSTGRES_DB: pacod_id
@@ -97,7 +97,7 @@ services:
   # Adds PKCE to the suite's requests that lack it (pkce-shim.mjs).
   pkce-shim:
     logging: *logging
-    image: node:24.21.0-alpine3.24
+    image: node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
     command: ['node', '/shim/pkce-shim.mjs']
     volumes:
       - ./pkce-shim.mjs:/shim/pkce-shim.mjs:ro
@@ -106,7 +106,7 @@ services:
 
   caddy:
     logging: *logging
-    image: caddy:2.11.6-alpine
+    image: caddy:2.11.6-alpine@sha256:d44355d3c2149dc580ce2cac735955d1c08d3d00882c30489c241aa51a5c10d9
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     ports:

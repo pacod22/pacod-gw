@@ -1,6 +1,6 @@
 [project]
 name = "pgw-tester"
-version = "0.1.0"
+version = "0.6.0"
 description = "Runs declarative test cases against a running pacod-gw installation."
 license = "Apache-2.0"
 requires-python = ">=3.13"

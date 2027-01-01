@@ -55,7 +55,7 @@ cp deploy/lite/.env.example deploy/lite/.env
 chmod 600 deploy/lite/.env
 
 # A key for each application that calls the gateway; paste the line into deploy/lite/.env.
-docker run --rm pacod-gw-lite:0.1.0 keygen app
+docker run --rm pacod-gw-lite:0.6.0 keygen app
 #   PGW_CLIENT_APP_KEY=pgw_app_…
 
 # Fill in the provider keys and the models, then let the gateway read the file.
@@ -70,7 +70,7 @@ docker compose -f deploy/lite/docker-compose.yml logs -f pacod-gw
 ```
 
 The image comes from `make images` (all images) or
-`docker build -f deploy/docker/rust.Dockerfile --target lite -t pacod-gw-lite:0.1.0 .`.
+`docker build -f deploy/docker/rust.Dockerfile --target lite -t pacod-gw-lite:0.6.0 .`.
 
 The OpenAI and Anthropic SDKs need only their base URL and key changed:
 `base_url="http://127.0.0.1:14080/v1"` (OpenAI) or `"http://127.0.0.1:14080"` (Anthropic), and
@@ -414,7 +414,7 @@ Without Compose:
 
 ```sh
 docker run -d --name pacod-gw-lite --read-only --cap-drop ALL --env-file deploy/lite/.env \
-  -p 127.0.0.1:14080:8080 pacod-gw-lite:0.1.0
+  -p 127.0.0.1:14080:8080 pacod-gw-lite:0.6.0
 ```
 
 `docker run --env-file` does not read quotes or `$$` as Compose does: keep values unquoted and

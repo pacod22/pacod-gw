@@ -23,7 +23,7 @@ use sqlx::PgConnection;
 
 use super::actor::{Actor, not_allowed};
 use crate::authz::bindings::{self, NewBinding, Protect, subject_bindings};
-use crate::config::Realm;
+use crate::config::{Client, ClientKind, Realm};
 use crate::crypto::{sha256, tokens};
 use crate::error::{ApiError, ApiResult};
 use crate::http::Shared;
@@ -334,10 +334,28 @@ async fn grant(
     Ok(bindings::apply(conn, catalog, Protect::As(&me), &held, &add).await?.seq)
 }
 
-/// Where the hosted UI sends people once they have accepted: the realm's first client that
-/// says where its sign-in starts.
-fn continue_to(st: &Shared, realm: &Realm) -> Option<String> {
-    st.config.clients.values().filter(|c| c.realm == realm.name).find_map(|c| c.initiate_login_uri.clone())
+/// Where the hosted UI sends people once they have accepted: the sign-in of the product the role
+/// is of ([`continue_to_in`]).
+fn continue_to(st: &Shared, realm: &Realm, role: &str) -> Option<String> {
+    continue_to_in(&st.config.clients, &realm.name, role)
+}
+
+/// The realm's client that says where its sign-in starts (`initiate_login_uri`), preferring one of
+/// the role's product: a client is the product's when its tokens are for the product's audience,
+/// the one the product's service client (`product = ...`) takes. Otherwise, as for pacod-id's own
+/// roles, the realm's first such client, in the order of the client ids.
+fn continue_to_in(clients: &BTreeMap<String, Client>, realm: &str, role: &str) -> Option<String> {
+    let product = product(role);
+    let audiences: Vec<&str> = clients
+        .values()
+        .filter(|c| c.kind == ClientKind::Service && c.product.as_deref() == Some(product))
+        .filter_map(|c| c.audience.as_deref())
+        .collect();
+    let starts = || clients.values().filter(|c| c.realm == realm && c.initiate_login_uri.is_some());
+    starts()
+        .find(|c| c.audience.as_deref().is_some_and(|a| audiences.contains(&a)))
+        .or_else(|| starts().next())
+        .and_then(|c| c.initiate_login_uri.clone())
 }
 
 #[derive(Deserialize)]
@@ -421,7 +439,9 @@ async fn accept(
             st.store.account_mark_verified(&account.id, "invitation").await?;
         }
         st.store.audit(&audit("invitation_accepted", &account.id, &inv)).await?;
-        return Ok(Json(json!({ "next": "continue", "to": continue_to(&st, realm), "seq": seq })).into_response());
+        return Ok(
+            Json(json!({ "next": "continue", "to": continue_to(&st, realm, &inv.role), "seq": seq })).into_response()
+        );
     }
 
     // No account yet: one is made, with a password long enough for a role holder.
@@ -464,7 +484,7 @@ async fn accept(
     st.store.audit(&audit("account_created", &account.id, &inv)).await?;
     st.store.audit(&audit("invitation_accepted", &account.id, &inv)).await?;
     Ok(Json(json!({
-        "next": "sign_in", "email": account.email, "needs_confirmation": confirm, "to": continue_to(&st, realm), "seq": seq,
+        "next": "sign_in", "email": account.email, "needs_confirmation": confirm, "to": continue_to(&st, realm, &inv.role), "seq": seq,
     }))
     .into_response())
 }
@@ -548,4 +568,79 @@ async fn decline_mine(State(st): State<Shared>, headers: HeaderMap, Path(id): Pa
         )
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    /// Two products in one realm, the gateway's console first by id; a second realm with its own
+    /// web client for the app's audience; pacod-id's own roles have no product of their own.
+    const CLIENTS: &str = r#"
+[[realm]]
+name = "main"
+issuer = "http://id.example"
+brand = "gateway"
+
+[[realm]]
+name = "other"
+issuer = "http://id.other.example"
+brand = "gateway"
+
+[[client]]
+id = "a-console"
+realm = "main"
+kind = "confidential"
+redirect_uris = ["http://console.example/auth/callback"]
+initiate_login_uri = "http://console.example/auth/login"
+audience = "the-gw"
+
+[[client]]
+id = "a-gw-core"
+realm = "main"
+kind = "service"
+product = "gw"
+audience = "the-gw"
+
+[[client]]
+id = "b-app-api"
+realm = "main"
+kind = "service"
+product = "app"
+audience = "the-app"
+
+[[client]]
+id = "z-app-web"
+realm = "main"
+kind = "confidential"
+redirect_uris = ["http://app.example/auth/callback"]
+initiate_login_uri = "http://app.example/auth/login"
+audience = "the-app"
+
+[[client]]
+id = "other-web"
+realm = "other"
+kind = "confidential"
+redirect_uris = ["http://other.example/auth/callback"]
+initiate_login_uri = "http://other.example/auth/login"
+audience = "the-app"
+"#;
+
+    #[test]
+    fn an_invitation_continues_to_its_products_sign_in() {
+        let c = Config::from_toml(CLIENTS).unwrap();
+        let to = |realm: &str, role: &str| continue_to_in(&c.clients, realm, role);
+        assert_eq!(to("main", "app.admin").as_deref(), Some("http://app.example/auth/login"), "not the first by id");
+        assert_eq!(to("main", "gw.viewer").as_deref(), Some("http://console.example/auth/login"));
+        assert_eq!(to("other", "app.admin").as_deref(), Some("http://other.example/auth/login"), "the realm's own");
+        // No client of the role's product: the realm's first, as before.
+        assert_eq!(to("main", "id.admin").as_deref(), Some("http://console.example/auth/login"));
+        assert_eq!(to("main", "shop.buyer").as_deref(), Some("http://console.example/auth/login"));
+        // A realm without a sign-in to start: nowhere.
+        let none =
+            Config::from_toml(&CLIENTS.replace("initiate_login_uri = \"http://other.example/auth/login\"\n", ""))
+                .unwrap();
+        assert_eq!(continue_to_in(&none.clients, "other", "app.admin"), None);
+    }
 }

@@ -1,6 +1,6 @@
 dependencies:
 - name: pacod-id
   repository: file://../../../vendor/pacod-id/deploy/helm/pacod-id
-  version: 0.1.0
-digest: sha256:9f7d6d30b40dd841a70afade872a8619e32313701b9714e184bb8d2969950d47
-generated: "2026-10-13T05:29:31.493124051Z"
+  version: 0.6.0
+digest: sha256:343a021124361f14a213a703b22aa58c464d5a2c27dd8db58c8363a8fecde073
+generated: "2027-01-01T19:57:41.804153174Z"

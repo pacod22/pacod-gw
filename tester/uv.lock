@@ -291,7 +291,7 @@ wheels = [
 
 [[package]]
 name = "pacod-id"
-version = "0.1.0"
+version = "0.6.0"
 source = { directory = "../vendor/pacod-id/python" }
 dependencies = [
     { name = "httpx" },
@@ -318,7 +318,7 @@ dev = [
 
 [[package]]
 name = "pgw-tester"
-version = "0.1.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

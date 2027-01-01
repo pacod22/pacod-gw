@@ -259,3 +259,37 @@ async fn resetting_a_password() {
     assert_eq!(resets, 2, "one was sent already in this window");
     id.running.stop().await;
 }
+
+#[tokio::test]
+async fn each_realm_sends_from_its_own_sender() {
+    // The gateway names no sender of its own; bazaar names both its name and its address.
+    let db = common::fresh_database().await;
+    let id = TestId::start_full(
+        &db,
+        |port| {
+            common::config_for(port).replace(
+                "brand = \"bazaar\"\n",
+                "brand = \"bazaar\"\nmail_from_name = \"Bazaar\"\nmail_from_address = \"hello@bazaar.example\"\n",
+            )
+        },
+        |_| {},
+    )
+    .await;
+    account(&id, "ada@example.com").await;
+    for mut b in [Browser::new(&id), Browser::bazaar(&id)] {
+        let a = b.post(&format!("{}/ui-api/v1/password-reset", b.origin), json!({ "email": "ada@example.com" })).await;
+        assert_eq!(a.status, 202, "{}", b.origin);
+    }
+    let sent = id.mail().await;
+    assert_eq!(sent.len(), 2);
+    let from_of = |origin: &str| {
+        let m = sent
+            .iter()
+            .find(|m| m.mail.text.contains(&format!("{origin}/reset-password?token=")))
+            .unwrap_or_else(|| panic!("no mail from {origin}"));
+        m.from.as_str()
+    };
+    assert_eq!(from_of(&id.public), common::GLOBAL_SENDER, "the gateway's: the global sender");
+    assert_eq!(from_of(&Browser::bazaar(&id).origin), "Bazaar <hello@bazaar.example>", "bazaar's own");
+    id.running.stop().await;
+}

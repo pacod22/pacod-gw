@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { post } from '#lib/api.ts';
 	import { explain } from '#lib/errors.ts';
-	import { brand } from '#lib/page.ts';
+	import { look } from '#lib/page.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { loadRealm } from '#lib/realm.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
@@ -31,7 +31,7 @@
 
 <svelte:head><title>{m.forgot_title()}</title></svelte:head>
 
-<AuthCard title={m.forgot_title()} brand={brand()}>
+<AuthCard title={m.forgot_title()} {...look()}>
 	<div class="stack">
 		{#if error}<Notice tone="error">{error}</Notice>{/if}
 		{#if sent}

@@ -31,7 +31,7 @@ x-logging: &logging
 
 services:
   pacod-gw:
-    image: ${PGW_REGISTRY:-}pacod-gw-lite:${PGW_VERSION:-0.1.0}
+    image: ${PGW_REGISTRY:-}pacod-gw-lite:${PGW_VERSION:-0.6.0}
     container_name: pacod-gw
     # The root file system stays read-only: the gateway writes only its record of files and
     # batches, on the volume below.

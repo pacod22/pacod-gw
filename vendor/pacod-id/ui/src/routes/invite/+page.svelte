@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { post } from '#lib/api.ts';
 	import { explain } from '#lib/errors.ts';
-	import { brand, go, takeToken } from '#lib/page.ts';
+	import { look, go, takeToken } from '#lib/page.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { loadRealm, realm } from '#lib/realm.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
@@ -91,7 +91,7 @@
 
 <svelte:head><title>{m.invite_title()}</title></svelte:head>
 
-<AuthCard title={m.invite_title()} brand={brand()}>
+<AuthCard title={m.invite_title()} {...look()}>
 	<div class="stack">
 		{#if error}<Notice tone="error">{error}</Notice>{/if}
 		{#if view === 'loading'}

@@ -4,12 +4,12 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { m } from '#lib/paraglide/messages.js';
-	import { brand } from '#lib/page.ts';
+	import { look } from '#lib/page.ts';
 	import { me, signOut } from '#lib/me.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
 
 	let { children }: { children: Snippet } = $props();
-	const b = brand();
+	const { brand, monogram, wordmark } = look();
 
 	const accountLinks = $derived([
 		{ path: '/account' as const, label: m.nav_profile() },
@@ -37,8 +37,8 @@
 <div class="shell">
 	<header>
 		<a class="brand" href={resolve('/account')}>
-			<BrandMark brand={b} size={32} />
-			<span>{BRANDS[b].wordmark}</span>
+			<BrandMark {brand} {monogram} size={32} />
+			<span>{wordmark ?? BRANDS[brand].wordmark}</span>
 		</a>
 		{#if me.value}
 			<div class="who">

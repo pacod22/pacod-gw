@@ -47,6 +47,10 @@ pub async fn fresh_database() -> String {
 
 pub const CLIENT_SECRET: &str = "a-console-secret-for-tests-0123456789";
 
+/// The sender of the tests' mails (PID_EMAIL_FROM_NAME and PID_EMAIL_FROM_ADDRESS), for realms
+/// that name none.
+pub const GLOBAL_SENDER: &str = "pacod-id <id@example.com>";
+
 /// The configuration of a test: two realms on the public listener's port (the second by the
 /// name localhost), a confidential and a public client, a service client.
 pub fn config_for(port: u16) -> String {
@@ -138,7 +142,7 @@ impl TestId {
         let mut boot = Bootstrap::for_tests(db);
         boot.client_secrets.insert("console".into(), CLIENT_SECRET.into());
         let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        boot.mail = Some(pacod_id::mail::Transport::Memory(sent.clone()));
+        boot.mail = Some(pacod_id::mail::Transport::Memory(sent.clone(), GLOBAL_SENDER.parse().unwrap()));
         tweak(&mut boot);
         let running = pacod_id::start(boot, config, listeners).await.expect("pacod-id starts");
         TestId {

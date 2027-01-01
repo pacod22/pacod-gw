@@ -8,7 +8,7 @@
 	load-agent-up load-agent-down load-agent-dev-up load-agent-dev-down urls
 
 # Tag of the images built by "make images"; the same value as PGW_VERSION in deploy/.env.
-VERSION ?= 0.1.0
+VERSION ?= 0.6.0
 
 # The gateway's own stack: the app file (the gateway's services) and the standalone file (its
 # copies of the shared components), on the shared network pacod-net
@@ -440,6 +440,6 @@ deploy-check:
 			-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -
 	cmp deploy/prometheus/rules/pacod-gw.rules.yml $(CHART)/files/pacod-gw.rules.yml
 	@echo "== the packaged pacod-id subchart is the vendored chart (after vendoring: helm dependency update)"
-	@tmp="$$(mktemp -d)" && trap 'rm -rf "$$tmp"' EXIT && tar xzf $(CHART)/charts/pacod-id-0.1.0.tgz -C "$$tmp" && \
+	@tmp="$$(mktemp -d)" && trap 'rm -rf "$$tmp"' EXIT && tar xzf $(CHART)/charts/pacod-id-0.6.0.tgz -C "$$tmp" && \
 		diff -r --exclude=ci --exclude=Chart.yaml "$$tmp/pacod-id" vendor/pacod-id/deploy/helm/pacod-id
 	@echo "deploy-check: all checks passed"

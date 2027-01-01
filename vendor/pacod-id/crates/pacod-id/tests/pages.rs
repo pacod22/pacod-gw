@@ -17,7 +17,7 @@ fn build() -> std::path::PathBuf {
     std::fs::write(
         dir.join("index.html"),
         format!(
-            "<!doctype html><html lang=\"__PID_LANG__\" data-brand=\"__PID_BRAND__\"__PID_THEME__><head>\
+            "<!doctype html><html lang=\"__PID_LANG__\" data-brand=\"__PID_BRAND__\"__PID_OWN____PID_THEME__><head>\
              <link href=\"/_app/immutable/start.js\" rel=\"modulepreload\"></head><body><script>{BOOT}</script></body></html>"
         ),
     )
@@ -34,6 +34,30 @@ async fn page(id: &TestId, path: &str, headers: &[(&str, &str)]) -> (u16, reqwes
     }
     let r = r.send().await.unwrap();
     (r.status().as_u16(), r.headers().clone(), r.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn a_realms_own_name_and_monogram_are_in_the_page() {
+    let dir = build();
+    let db = common::fresh_database().await;
+    let id = TestId::start_full(
+        &db,
+        |port| {
+            common::config_for(port).replace(
+                "brand = \"bazaar\"\n",
+                "brand = \"bazaar\"\nbrand_name = 'Books \"<&> __PID_THEME__'\nbrand_monogram = \"BK\"\n",
+            )
+        },
+        |b| b.ui_dir = dir.clone(),
+    )
+    .await;
+    let host = format!("localhost:{}", id.running.public.port());
+    let (_, _, body) = page(&id, "/login", &[("host", &host), ("cookie", "pid_theme=dark")]).await;
+    // Escaped, and what looks like a placeholder stays text.
+    let own = "data-brand-name=\"Books &quot;&lt;&amp;&gt; __PID_THEME__\" data-brand-monogram=\"BK\"";
+    assert!(body.contains(&format!("data-brand=\"bazaar\" {own} data-theme=\"dark\"><head>")), "{body}");
+    let (_, _, body) = page(&id, "/login", &[]).await;
+    assert!(body.contains("data-brand=\"gateway\"><head>"), "the other realm keeps its brand's own: {body}");
 }
 
 #[tokio::test]

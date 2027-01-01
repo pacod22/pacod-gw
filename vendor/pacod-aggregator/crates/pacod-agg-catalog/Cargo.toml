@@ -3,7 +3,7 @@ name = "pacod-agg-catalog"
 description = "The model catalogue pacod-aggregator publishes, and readers of OpenRouter's and LiteLLM's lists"
 # Nothing is inherited from the workspace: pacod-gw vendors this crate on its own
 # (tests/vendorable.rs).
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.90"

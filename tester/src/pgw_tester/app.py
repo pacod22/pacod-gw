@@ -58,7 +58,7 @@ def create_app(
             await loads.wait()
         await loads.aclose()
 
-    app = FastAPI(title="pacod-gw tester", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="pacod-gw tester", version="0.6.0", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.runner = runner
     app.state.loads = loads
 

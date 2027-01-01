@@ -8,4 +8,4 @@
 - ``pacod_id.fastapi``: FastAPI dependencies (the ``fastapi`` extra).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.6.0"

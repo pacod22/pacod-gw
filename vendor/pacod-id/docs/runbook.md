@@ -163,6 +163,8 @@ One `[[realm]]` per issuer host.
 | `name` | required | Lowercase letters, digits, `-` and `_`, starting with a letter. |
 | `issuer` | required | The public URL people use, `https://host[:port]`, without path or trailing slash. It is the `iss` of every token of the realm. No two realms may share a host. `http` is accepted for development only (see below). |
 | `brand` | required | `gateway`, `cms`, `kb`, `shop` or `bazaar`: the pages' theme and the mails' layout. |
+| `brand_name` | the brand's | The name the pages and the mails show in place of the brand's, for a product without a brand here, for example `"Books"`: under the sign-in card, in the account pages' header, and in the mails' subject and text. The same in every language. Not empty, on one line. |
+| `brand_monogram` | the brand's | The letters in the mark, for example `"BK"`: 1 to 3 letters or digits. The colours and fonts stay the brand's. |
 | `locales` | `["en", "bg", "de", "ru"]` | Languages of the pages. Each must be one of those four. |
 | `default_locale` | `"en"` | Must be one of `locales`. |
 | `mail_locales` | `["bg", "en"]` | Every mail carries all of these, in this order. |
@@ -179,6 +181,8 @@ One `[[realm]]` per issuer host.
 | `terms_version` | `"1"` | Recorded with the acceptance. |
 | `require_verified_email` | `true` | An account confirms its address before it signs in. Only applies when SMTP is configured (section 13). |
 | `google` | none | Sign-in with Google for this realm (below). Without it, the button does not show. |
+| `mail_from_name` | `PID_EMAIL_FROM_NAME` | The sender name of the realm's mails, for example `"Bazaar"`. Not empty, on one line. |
+| `mail_from_address` | `PID_EMAIL_FROM_ADDRESS` | The sender address of the realm's mails: an address alone, `hello@example.com`, without a name or angle brackets. Either of the two may be set without the other, which then stays the global one (section 13). |
 
 With an `https` issuer the cookies are `Secure` and carry the `__Host-` prefix. With an `http`
 issuer they are neither; use `http` only on `127.0.0.1` or in tests.
@@ -202,7 +206,7 @@ One `[[client]]` per application. There is no dynamic registration.
 | `redirect_uris` | `[]` | Exact URIs, no wildcards. Absolute `http` or `https`, without fragment. |
 | `post_logout_redirect_uris` | `[]` | Exact URIs a sign-out may return to. |
 | `backchannel_logout_uri` | none | Where pacod-id posts logout tokens (section 14). May be an internal address, such as `http://ui:3000/auth/backchannel-logout`. |
-| `initiate_login_uri` | none | Where the product starts a sign-in; the pages send people there after they accept an invitation. |
+| `initiate_login_uri` | none | Where the product starts a sign-in; the pages send people there after they accept an invitation: to the client of the invited role's product (the one whose `audience` is that of the product's service client), else to the realm's first client that has one. |
 | `audience` | none | Required for confidential and public clients: the product the access tokens are for (`aud`), for example `pacod-gw`. Required for service clients with `token_exchange`: the audience of the people's tokens it may exchange, its product's own (the gateway's core: `pacod-gw`); tokens for any other audience are refused. |
 | `product` | none | For service clients: the product it speaks for (its catalogue, its scopes, its feed), for example `gw`. A service client without one only exchanges tokens and introspects, for example a product's tester taking delegated grants: the internal API refuses it, and it may end only sessions it had a grant in. |
 | `grants` | by kind | Any of `authorization_code`, `refresh_token`, `client_credentials`, `token_exchange`. Service clients may not sign people in; other clients may not use the service grants. |
@@ -290,8 +294,8 @@ environment only. Error messages name the variable and the file, never the value
 | `PID_SMTP_TLS` | no | `starttls` | `starttls`, `tls` or `none`; with `PID_SMTP_HOST`, any other value stops the start. |
 | `PID_SMTP_USERNAME` | no | – | With `PID_SMTP_HOST`, needs `PID_SMTP_PASSWORD`, or the start fails. |
 | `PID_SMTP_PASSWORD` (file) | no | – | Used only together with the user name; alone it is ignored. |
-| `PID_EMAIL_FROM_ADDRESS` | with `PID_SMTP_HOST` | – | The sender address. |
-| `PID_EMAIL_FROM_NAME` | no | `pacod-id` | The sender name. |
+| `PID_EMAIL_FROM_ADDRESS` | with `PID_SMTP_HOST` | – | The sender address; a realm's `mail_from_address` takes its place (section 13). |
+| `PID_EMAIL_FROM_NAME` | no | `pacod-id` | The sender name; a realm's `mail_from_name` takes its place. |
 | `PID_BOOTSTRAP_ADMIN_EMAIL` | no | – | The first administrator (section 9). |
 | `PID_BOOTSTRAP_ADMIN_PASSWORD` (file) | to create that account | – | Its password. Refused without `PID_BOOTSTRAP_ADMIN_EMAIL`. |
 | `PID_BOOTSTRAP_ADMIN_ROLES` | no | `id.admin` | Its roles, comma-separated. |
@@ -563,7 +567,7 @@ Placeholders only:
 ```yaml
 image:
   registry: registry.example.com/platform
-  tag: "0.1.0@sha256:<digest>"
+  tag: "0.6.0@sha256:<digest>"
 config: |
   [[realm]]
   name = "gateway"
@@ -856,6 +860,18 @@ refresh token. Each is rendered in the realm's brand, in every language of the r
 `mail_locales` (Bulgarian, then English, by default), with the texts compiled into the binary.
 Links are built from the realm's issuer, never from the request.
 
+### Senders
+
+A mail goes out from `PID_EMAIL_FROM_NAME <PID_EMAIL_FROM_ADDRESS>` unless its realm names a
+sender of its own (`mail_from_name`, `mail_from_address`, section 3). The realm is the one the
+mail was queued for, the `realm` of its row in `mail_outbox`, which also chose its brand and its
+links: the realm whose pages the person used or whose client signed them in, and for a mail an
+administrator sends, the realm the account last signed in to (else the one it signed up in).
+Each of the two values falls back to the global one by itself, so a realm that sets only
+`mail_from_name` keeps the global address. One SMTP account sends for every realm: the relay
+must accept each realm's address as a sender, and the domain of each address needs SPF and DKIM
+records that cover the relay, or its mails land in spam.
+
 ### SMTP
 
 | `PID_SMTP_TLS` | Connection | Default port |
@@ -1083,8 +1099,7 @@ until those expire.
 
 ## 17. Upgrades
 
-Not exercised: pacod-id has not been released yet (version 0.1.0 is the development line,
-with one migration).
+Not exercised yet: 0.6.0 is the first release, so there is no older one to upgrade from.
 
 1. Read the release notes.
 2. Take a backup (section 16).

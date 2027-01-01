@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { post } from '#lib/api.ts';
 	import { explain } from '#lib/errors.ts';
-	import { brand, takeToken } from '#lib/page.ts';
+	import { look, takeToken } from '#lib/page.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { loadRealm } from '#lib/realm.svelte.ts';
 	import PageFooter from '#lib/components/PageFooter.svelte';
@@ -36,7 +36,7 @@
 
 <svelte:head><title>{m.verify_title()}</title></svelte:head>
 
-<AuthCard title={m.verify_title()} brand={brand()}>
+<AuthCard title={m.verify_title()} {...look()}>
 	<div class="stack">
 		{#if status === 'working'}
 			<p class="muted">{m.ui_loading()}</p>
