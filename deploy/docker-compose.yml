@@ -74,7 +74,7 @@ services:
   # short. Without it, a missing value would only show up as a restarting container. It checks
   # the gateway's own secrets; docker-compose.standalone.yml adds those of its shared components.
   gw-preflight:
-    image: busybox:1.38.0
+    image: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
     container_name: gw-preflight
     <<: *locked-down
     restart: "no"
@@ -107,7 +107,7 @@ services:
   # Store
   # ------------------------------------------------------------------------------------------
   gw-clickhouse:
-    image: clickhouse/clickhouse-server:26.8.17.4
+    image: clickhouse/clickhouse-server:26.8.17.4@sha256:2a079e2dc7938acff06e815d8182fb362f4c56f06793de2362d23058a10a2b9b
     container_name: gw-clickhouse
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -145,7 +145,7 @@ services:
   # certificate in /run/valkey-tls (docker-compose.hub.yml mounts one), it also serves TLS on
   # port 6380, for gateways on other machines; the gateways here stay on 6379.
   gw-valkey:
-    image: valkey/valkey:9.1.2-alpine3.24
+    image: valkey/valkey:9.1.2-alpine3.24@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
     container_name: gw-valkey
     restart: unless-stopped
     read_only: true

@@ -78,7 +78,7 @@ services:
   # PostgreSQL
   # ------------------------------------------------------------------------------------------
   pacod-postgres:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     container_name: pacod-postgres
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -123,7 +123,7 @@ services:
   # with their passwords on every start; then it stops. It runs every *.sh in /initdb.d, in name
   # order: the gateway's (platform/postgres/gw-db.sh) and pacod-id's (postgres/id-db.sh).
   pacod-db-init:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     container_name: pacod-db-init
     <<: *locked-down
     restart: "no"
@@ -219,7 +219,7 @@ services:
   # Edge
   # ------------------------------------------------------------------------------------------
   pacod-caddy:
-    image: caddy:2.11.6-alpine
+    image: caddy:2.11.6-alpine@sha256:d44355d3c2149dc580ce2cac735955d1c08d3d00882c30489c241aa51a5c10d9
     container_name: pacod-caddy
     restart: unless-stopped
     cap_drop: [ALL]
@@ -271,7 +271,7 @@ services:
   # Observability
   # ------------------------------------------------------------------------------------------
   pacod-otel:
-    image: otel/opentelemetry-collector:0.162.0
+    image: otel/opentelemetry-collector:0.162.0@sha256:310a800ad69ee430e7c541796852a242c9c7db97aaad4daa5ccf843c525fbdb2
     container_name: pacod-otel
     <<: *locked-down
     restart: unless-stopped
@@ -287,7 +287,7 @@ services:
         limits: { cpus: "0.5", memory: 256M }
 
   pacod-prometheus:
-    image: prom/prometheus:v3.15.0
+    image: prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
     container_name: pacod-prometheus
     restart: unless-stopped
     cap_drop: [ALL]
@@ -321,7 +321,7 @@ services:
   # environment (deploy/alertmanager/render.sh): an email receiver with the account of the
   # account emails, a webhook, or neither.
   pacod-alertmanager:
-    image: prom/alertmanager:v0.34.1
+    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
     container_name: pacod-alertmanager
     restart: unless-stopped
     cap_drop: [ALL]
@@ -355,7 +355,7 @@ services:
         limits: { cpus: "0.2", memory: 128M }
 
   pacod-grafana:
-    image: grafana/grafana:13.2.3
+    image: grafana/grafana:13.2.3@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572
     container_name: pacod-grafana
     restart: unless-stopped
     cap_drop: [ALL]

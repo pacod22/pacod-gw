@@ -19,11 +19,11 @@ start() {
 
 # Parallel tests run many queries at once: Docker's 64 MB of shared memory runs out.
 start pgw-test-pg --shm-size=256m -e POSTGRES_PASSWORD=test -e POSTGRES_DB=gw -p 127.0.0.1:25433:5432 \
-  postgres:18.6-alpine3.24
+  postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
 start pgw-test-ch -e CLICKHOUSE_SKIP_USER_SETUP=1 --ulimit nofile=262144:262144 -p 127.0.0.1:28123:8123 \
-  clickhouse/clickhouse-server:26.8.17.4
+  clickhouse/clickhouse-server:26.8.17.4@sha256:2a079e2dc7938acff06e815d8182fb362f4c56f06793de2362d23058a10a2b9b
 # The response cache's store; nothing is written to disk.
-start pgw-test-valkey -p 127.0.0.1:26379:6379 valkey/valkey:9.1.2-alpine3.24 \
+start pgw-test-valkey -p 127.0.0.1:26379:6379 valkey/valkey:9.1.2-alpine3.24@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11 \
   valkey-server --save "" --appendonly no --requirepass test
 for _ in $(seq 1 60); do
   if docker exec pgw-test-pg pg_isready -q -h 127.0.0.1 -U postgres 2>/dev/null &&

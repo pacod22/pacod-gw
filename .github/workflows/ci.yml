@@ -52,7 +52,7 @@ jobs:
         run: cargo deny --locked check bans licenses sources
       - name: Node version of the console's image
         id: node
-        run: echo "version=$(sed -n 's/^ARG NODE_VERSION=//p' deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -n 's/^ARG NODE_IMAGE=node:\([0-9.]*\)-.*/\1/p' deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node.outputs.version }}
@@ -114,7 +114,7 @@ jobs:
           persist-credentials: false
       - name: Node version of the console's image
         id: node
-        run: echo "version=$(sed -n 's/^ARG NODE_VERSION=//p' ../deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(sed -n 's/^ARG NODE_IMAGE=node:\([0-9.]*\)-.*/\1/p' ../deploy/docker/ui.Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.node.outputs.version }}
@@ -142,7 +142,7 @@ jobs:
         with:
           persist-credentials: false
       - name: uv, at the version of the tester's image
-        run: pipx install "uv==$(sed -n 's/^ARG UV_VERSION=//p' deploy/docker/tester.Dockerfile)"
+        run: pipx install "uv==$(sed -n 's/^ARG UV_IMAGE=.*:\([0-9.]*\)@.*/\1/p' deploy/docker/tester.Dockerfile)"
       - run: make tester-test
 
   # ---------------------------------------------------------------------------------------

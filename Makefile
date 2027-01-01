@@ -54,14 +54,14 @@ LITE := docker compose -f deploy/lite/docker-compose.yml
 LITE_DEV := docker compose -p pacod-gw-lite-dev -f deploy/lite/docker-compose.yml -f deploy/lite/docker-compose.dev.yml
 
 # Tools for "make deploy-check", run from pinned images.
-CADDY_IMAGE := caddy:2.11.6-alpine
-PROMETHEUS_IMAGE := prom/prometheus:v3.15.0
-ALERTMANAGER_IMAGE := prom/alertmanager:v0.34.1
-OTELCOL_IMAGE := otel/opentelemetry-collector:0.162.0
-HELM_IMAGE := alpine/helm:4.3.0
-KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0
-SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
-ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
+CADDY_IMAGE := caddy:2.11.6-alpine@sha256:d44355d3c2149dc580ce2cac735955d1c08d3d00882c30489c241aa51a5c10d9
+PROMETHEUS_IMAGE := prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
+ALERTMANAGER_IMAGE := prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+OTELCOL_IMAGE := otel/opentelemetry-collector:0.162.0@sha256:310a800ad69ee430e7c541796852a242c9c7db97aaad4daa5ccf843c525fbdb2
+HELM_IMAGE := alpine/helm:4.3.0@sha256:a6cf54599ccb99d90cf0712b30f03fdb3cab062e6b94e0418cc4db7e8a1464b2
+KUBECONFORM_IMAGE := ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 CHART := deploy/helm/pacod-gw
 
 # The shared networks every pacod stack joins; created once, kept by "down". pacod-admin-net
@@ -370,7 +370,7 @@ backup:
 deploy-check:
 	@echo "== the images build with the Rust version of rust-toolchain.toml"
 	@toolchain="$$(sed -n 's/^channel = "\(.*\)"$$/\1/p' rust-toolchain.toml)" && \
-		image="$$(sed -n 's/^ARG RUST_VERSION=//p' deploy/docker/rust.Dockerfile)" && \
+		image="$$(sed -n 's/^ARG RUST_IMAGE=.*-rust-\([0-9.]*\)-.*/\1/p' deploy/docker/rust.Dockerfile)" && \
 		if [ -z "$$toolchain" ] || [ "$$toolchain" != "$$image" ]; then \
 			echo "rust-toolchain.toml has '$$toolchain', rust.Dockerfile has '$$image'" >&2; exit 1; fi
 	@echo "== workflows"

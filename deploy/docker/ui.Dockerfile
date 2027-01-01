@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Image for the admin console (SvelteKit 3, adapter-node 6). Build from the repository root:
 #
@@ -8,10 +8,10 @@
 #
 # SvelteKit 3 needs Node 22.17 or newer. Node 24 is the long-term-support line.
 
-ARG NODE_VERSION=24.21.0
-ARG ALPINE_VERSION=3.24
+# By digest; the tag is for the reader (pacod-stack's make pins-update renews it).
+ARG NODE_IMAGE=node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
 
-FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS base
+FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 
 # All dependencies, for the build. The layer is reused until the lock file changes.

@@ -88,7 +88,7 @@ services:
 
   # The mail pacod-id sends in development; its web page on 18025.
   pacod-mailpit:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
     container_name: pacod-mailpit
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
