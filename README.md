@@ -1,5 +1,6 @@
 # pacod-gw
 
+[![Release](https://img.shields.io/github/v/release/pacod22/pacod-gw?label=release)](https://github.com/pacod22/pacod-gw/releases/latest)
 [![CI](https://github.com/pacod22/pacod-gw/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pacod22/pacod-gw/actions/workflows/ci.yml)
 
 An AI gateway: a Rust core with a proxy mode and a managed mode, an analytics service on
@@ -7,6 +8,10 @@ ClickHouse, a daily sync of model data and prices, a SvelteKit console, and the 
 to run them. The same core also
 runs as a minimal gateway: one container without database or console, configured by one
 `.env` file.
+
+**Status:** the badge shows the current official release. The eight pacod products and pacod-stack are
+released together, under one version number. They are before version 1.0: settings and interfaces may still
+change between releases. New work goes on the branch `development` ([how releases work](https://github.com/pacod22/pacod-stack#releases)).
 
 - [docs/ai-gateway-concept.md](docs/ai-gateway-concept.md): the design.
 - [docs/architecture.md](docs/architecture.md): how the code is laid out, what a request goes through, and where the code differs from the design.
