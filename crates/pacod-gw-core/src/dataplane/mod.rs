@@ -32,8 +32,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{any, get, post};
+use axum::serve::ListenerExt;
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::bootstrap::Bootstrap;
 use crate::limits::LimitEngine;
@@ -222,6 +224,19 @@ impl Gw {
     }
 }
 
+/// The data plane's listener, in both gateways: connections without Nagle's algorithm. With it, a
+/// stream's piece waits until the client has acknowledged the piece before, which the client's
+/// system puts off by up to 40 ms.
+pub fn without_delay(
+    listener: TcpListener,
+) -> axum::serve::TapIo<TcpListener, impl FnMut(&mut TcpStream) + Send + 'static> {
+    listener.tap_io(|tcp| {
+        if let Err(error) = tcp.set_nodelay(true) {
+            tracing::debug!(%error, "TCP_NODELAY could not be set on a connection");
+        }
+    })
+}
+
 /// The data plane. Files and batches are served where the gateway has a record of them
 /// (`Gw::objects`); without one their paths answer 501, and proxy mode reaches the provider's
 /// own.
@@ -360,6 +375,18 @@ mod tests {
         let config = ConfigState::from_rows(Vec::new(), Vec::new());
         let upstream = Upstream::new(Arc::new(EgressPolicy::parse(&[]).unwrap())).unwrap();
         Arc::new(Gw::standalone(boot, config, upstream, None, None))
+    }
+
+    #[tokio::test]
+    async fn a_stream_piece_does_not_wait_for_an_acknowledgement() {
+        use axum::serve::Listener;
+
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let mut listener = without_delay(tcp);
+        let (client, (accepted, _)) = tokio::join!(TcpStream::connect(addr), listener.accept());
+        client.unwrap();
+        assert!(accepted.nodelay().unwrap());
     }
 
     async fn call(router: &Router, method: &str, path: &str) -> (StatusCode, Value) {

@@ -500,7 +500,7 @@ impl App {
                     }
                 };
                 let _ = addr_tx.send(listener.local_addr());
-                let _ = axum::serve(listener, app)
+                let _ = axum::serve(dataplane::without_delay(listener), app)
                     .with_graceful_shutdown(async move {
                         let _ = stop.changed().await;
                     })

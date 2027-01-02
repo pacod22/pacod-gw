@@ -109,7 +109,7 @@ impl Server {
         let addr = listener.local_addr()?;
         let mut stop = shutdown.subscribe();
         tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, app)
+            let _ = axum::serve(dataplane::without_delay(listener), app)
                 .with_graceful_shutdown(async move {
                     let _ = stop.changed().await;
                 })
